@@ -44,7 +44,7 @@ from .models import (
     select_primary_account,
 )
 from .octopus_germany import OctopusGermany
-from .sensor import get_account_device_info
+from .sensor import _register_obis_code, get_account_device_info
 from .service_handlers import async_register_services
 from .services import async_handle_refresh_intelligent_data
 from .statistics import async_setup_statistics_import
@@ -248,6 +248,14 @@ async def _async_fetch_account_data(
         except Exception:
             _LOGGER.exception("Error fetching data for account %s", account_number)
     return all_accounts_data
+
+
+def _latest_import_reading(readings: list[dict[str, Any]]) -> dict[str, Any]:
+    """Prefer the newest total import register (1.8.0) over tariff sub-registers."""
+    return next(
+        (r for r in readings if _register_obis_code(r) == "1.8.0"),
+        readings[0],
+    )
 
 
 def _merge_intelligent_coordinator_data(
@@ -824,7 +832,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                             electricity_meter.get("is_active")
                             or electricity_latest_reading is None
                         ):
-                            electricity_latest_reading = readings[0]
+                            electricity_latest_reading = _latest_import_reading(
+                                readings
+                            )
                 except Exception as e:
                     _LOGGER.warning(
                         "Failed to fetch electricity readings for account %s, "

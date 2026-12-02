@@ -1,5 +1,14 @@
 # Release Notes
 
+## Version 0.0.205 (2026-12-02)
+
+### Fixes
+
+- `electricity_latest_reading` now prefers the newest total import register
+  (OBIS `1.8.0`) instead of the newest reading of any register. Meters that also
+  report tariff sub-registers (e.g. `1.8.63` = 0) no longer show 0 kWh.
+  Falls back to the newest reading if no `1.8.0` register is present.
+
 ## Version 0.0.204 (2026-11-07)
 
 ### Fixes

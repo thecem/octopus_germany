@@ -441,6 +441,18 @@ class TariffCapabilitiesTest(unittest.TestCase):
         ]
         assert client.execute_async.await_count == 2
 
+    def test_latest_reading_prefers_total_import_register(self) -> None:
+        from custom_components.octopus_germany.lifecycle import (
+            _latest_import_reading,
+        )
+
+        readings = [
+            {"registerObisCode": "1-65:1.8.63", "value": "0"},
+            {"registerObisCode": "1-0:1.8.0", "value": "2726.423"},
+        ]
+        assert _latest_import_reading(readings)["value"] == "2726.423"
+        assert _latest_import_reading(readings[:1]) is readings[0]
+
     def test_register_sensors_skip_empty_and_blank_obis_codes(self) -> None:
         account_data = {"electricity_meters": [{"id": "meter-1"}, {"id": "empty"}]}
         coordinator = Mock(
