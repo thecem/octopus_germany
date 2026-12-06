@@ -441,17 +441,131 @@ class TariffCapabilitiesTest(unittest.TestCase):
         ]
         assert client.execute_async.await_count == 2
 
-    def test_latest_reading_prefers_total_import_register(self) -> None:
+    def test_latest_reading_selects_newest_valid_total_import_register(self) -> None:
         from custom_components.octopus_germany.lifecycle import (
             _latest_import_reading,
         )
 
         readings = [
-            {"registerObisCode": "1-65:1.8.63", "value": "0"},
-            {"registerObisCode": "1-0:1.8.0", "value": "2726.423"},
+            {
+                "registerObisCode": "1-65:1.8.63",
+                "value": "0",
+                "readAt": "2026-12-03T00:00:00Z",
+            },
+            {
+                "registerObisCode": "1-0:1.8.0",
+                "value": "2720",
+                "readAt": "2026-12-01T22:30:00Z",
+            },
+            {
+                "registerObisCode": "1-0:1.8.0",
+                "value": "2726.423",
+                "readAt": "2026-12-02T00:00:00+01:00",
+            },
+            {
+                "registerObisCode": "1.8.0",
+                "value": "NaN",
+                "readAt": "2026-12-04T00:00:00Z",
+            },
+            {"registerObisCode": "1.8.0", "value": "3000", "readAt": "invalid"},
+            {
+                "registerObisCode": "1.8.0",
+                "value": "3000",
+                "readAt": "2026-12-05T00:00:00",
+            },
         ]
         assert _latest_import_reading(readings)["value"] == "2726.423"
-        assert _latest_import_reading(readings[:1]) is readings[0]
+        assert _latest_import_reading(readings[:1]) is None
+        assert _latest_import_reading([]) is None
+        assert (
+            _latest_import_reading(
+                [
+                    {
+                        "registerObisCode": "1.8.0",
+                        "value": 0,
+                        "readAt": "2026-12-01T00:00:00Z",
+                    }
+                ]
+            )["value"]
+            == 0
+        )
+
+    def test_latest_reading_does_not_use_historical_meter_when_active_missing(
+        self,
+    ) -> None:
+        from custom_components.octopus_germany.lifecycle import (
+            _select_latest_import_reading,
+        )
+
+        meters = [
+            {"id": "old", "is_active": False},
+            {"id": "active", "is_active": True},
+        ]
+        readings = {
+            "old": [
+                {
+                    "registerObisCode": "1.8.0",
+                    "value": "12",
+                    "readAt": "2026-12-01T00:00:00Z",
+                }
+            ],
+            "active": [
+                {
+                    "registerObisCode": "1.8.1",
+                    "value": "2",
+                    "readAt": "2026-12-02T00:00:00Z",
+                }
+            ],
+        }
+        with self.assertLogs(
+            "custom_components.octopus_germany.lifecycle", "WARNING"
+        ) as logs:
+            assert _select_latest_import_reading(meters, readings, "account-1") is None
+        assert "1.8.0" in logs.output[0]
+        assert "active" in logs.output[0]
+        del readings["active"]
+        assert _select_latest_import_reading(meters, readings, "account-1") is None
+        readings["active"] = [
+            {
+                "registerObisCode": "1.8.0",
+                "value": "3",
+                "readAt": "2026-12-02T00:00:00Z",
+            }
+        ]
+        assert (
+            _select_latest_import_reading(meters, readings, "account-1")["value"] == "3"
+        )
+        meters[1]["is_active"] = False
+        assert (
+            _select_latest_import_reading(meters, readings, "account-1")["value"]
+            == "12"
+        )
+
+    def test_latest_reading_sensor_starts_unavailable_and_recovers(self) -> None:
+        account_data = {
+            "malo_number": "malo-1",
+            "electricity_meters": [{"id": "meter-1"}],
+            "electricity_latest_reading": None,
+        }
+        coordinator = Mock(data={"account-1": account_data}, last_update_success=True)
+        hass = Mock()
+        hass.data = {
+            "octopus_germany": {
+                "entry-1": {"coordinator": coordinator, "account_number": "account-1"}
+            }
+        }
+        entry = Mock(entry_id="entry-1", data={"account_numbers": ["account-1"]})
+        add_entities = Mock()
+        asyncio.run(async_setup_sensor_entry(hass, entry, add_entities))
+        sensor = next(
+            entity
+            for entity in add_entities.call_args.args[0]
+            if entity.unique_id == "octopus_account-1_electricity_latest_reading"
+        )
+        assert not sensor.available
+        account_data["electricity_latest_reading"] = {"value": "12"}
+        assert sensor.available
+        assert sensor.native_value == 12
 
     def test_register_sensors_skip_empty_and_blank_obis_codes(self) -> None:
         account_data = {"electricity_meters": [{"id": "meter-1"}, {"id": "empty"}]}

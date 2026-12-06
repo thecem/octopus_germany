@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import math
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -250,12 +251,76 @@ async def _async_fetch_account_data(
     return all_accounts_data
 
 
-def _latest_import_reading(readings: list[dict[str, Any]]) -> dict[str, Any]:
-    """Prefer the newest total import register (1.8.0) over tariff sub-registers."""
-    return next(
-        (r for r in readings if _register_obis_code(r) == "1.8.0"),
-        readings[0],
-    )
+def _latest_import_reading(
+    readings: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Return the newest valid, timestamped total import reading."""
+    latest = None
+    latest_time = None
+    for reading in readings:
+        if _register_obis_code(reading) != "1.8.0":
+            continue
+        try:
+            value = float(reading["value"])
+            read_at = datetime.fromisoformat(reading["readAt"])
+        except KeyError, TypeError, ValueError:
+            _LOGGER.debug("Ignoring invalid total import register reading")
+            continue
+        if not math.isfinite(value) or read_at.utcoffset() is None:
+            _LOGGER.debug(
+                "Ignoring total import reading with invalid value or timezone"
+            )
+            continue
+        if latest_time is None or read_at > latest_time:
+            latest = reading
+            latest_time = read_at
+    return latest
+
+
+def _select_latest_import_reading(
+    meters: list[dict[str, Any]],
+    readings_by_meter: dict[str, list[dict[str, Any]]],
+    account_number: str,
+) -> dict[str, Any] | None:
+    """Select the active meter before looking for its total import reading."""
+    active_meters = [
+        meter for meter in meters if meter.get("id") and meter.get("is_active")
+    ]
+    if active_meters:
+        selected_meter = active_meters[-1]
+    else:
+        selected_meter = next(
+            (
+                meter
+                for meter in meters
+                if meter.get("id") and readings_by_meter.get(str(meter["id"]))
+            ),
+            None,
+        )
+        if selected_meter is None:
+            selected_meter = next(
+                (
+                    meter
+                    for meter in meters
+                    if str(meter.get("id")) in readings_by_meter
+                ),
+                None,
+            )
+    if selected_meter is None:
+        return None
+
+    meter_id = str(selected_meter["id"])
+    if meter_id not in readings_by_meter:
+        return None
+    reading = _latest_import_reading(readings_by_meter[meter_id])
+    if reading is None:
+        _LOGGER.warning(
+            "No valid timestamped 1.8.0 total import reading for account %s, meter %s; "
+            "electricity latest reading is unavailable",
+            account_number,
+            meter_id,
+        )
+    return reading
 
 
 def _merge_intelligent_coordinator_data(
@@ -828,13 +893,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     )
                     if readings is not None:
                         electricity_meter_readings[str(electricity_meter_id)] = readings
-                        if readings and (
-                            electricity_meter.get("is_active")
-                            or electricity_latest_reading is None
-                        ):
-                            electricity_latest_reading = _latest_import_reading(
-                                readings
-                            )
                 except Exception as e:
                     _LOGGER.warning(
                         "Failed to fetch electricity readings for account %s, "
@@ -843,6 +901,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         electricity_meter_id,
                         str(e),
                     )
+
+            electricity_latest_reading = _select_latest_import_reading(
+                electricity_meters, electricity_meter_readings, account_number
+            )
 
         result_data[account_number]["electricity_latest_reading"] = (
             electricity_latest_reading

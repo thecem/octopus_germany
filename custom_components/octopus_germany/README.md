@@ -257,7 +257,7 @@ Each item in `agreements` contains `code`, `name`, `type`, `is_active`, `is_revo
 #### Electricity Latest Reading Sensor
 
 - **Entity ID**: `sensor.octopus_<account_number>_electricity_latest_reading`
-- **Description**: Latest electricity meter reading with timestamp and origin information
+- **Description**: Latest valid total import (`1.8.0`) reading from the selected meter, ordered by its timezone-aware `readAt` timestamp. The sensor is unavailable if no such reading exists; tariff and export registers are not used as fallbacks. Existing incorrect long-term statistics are not automatically corrected.
 - **Unit**: kWh
 - **Attributes**:
   - `reading_value`: Reading value in kWh
