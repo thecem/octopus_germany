@@ -1029,7 +1029,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         account_device_info = get_account_device_info(account_number)
         device_registry.async_get_or_create(
             config_entry_id=entry.entry_id,
-            **account_device_info,
+            **account_device_info.as_dict(),
         )
         _LOGGER.debug("Registered account service device for %s", account_number)
 

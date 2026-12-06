@@ -1,5 +1,12 @@
 # Release Notes
 
+## Version 0.0.207 (2026-12-06)
+
+### Fixes
+
+- Avoid deprecated `DeviceInfo` unpacking when registering account devices,
+  which Home Assistant plans to remove in 2027.12.
+
 ## Version 0.0.206 (2026-12-06)
 
 ### Fixes

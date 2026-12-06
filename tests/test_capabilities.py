@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import homeassistant  # noqa: F401
 import voluptuous as vol
 from aiohttp import ClientConnectionError, web
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from custom_components.octopus_germany import _async_fetch_account_data
 from custom_components.octopus_germany.api.queries import (
@@ -83,6 +84,9 @@ from custom_components.octopus_germany.grid_fee_schedule import load_grid_fee_sc
 from custom_components.octopus_germany.lifecycle import (
     _migrate_legacy_device_entity_ids,
 )
+from custom_components.octopus_germany.lifecycle import (
+    async_setup_entry as async_setup_integration_entry,
+)
 from custom_components.octopus_germany.models import (
     TariffCapabilities,
     account_has_electricity,
@@ -142,6 +146,70 @@ from custom_components.octopus_germany.tariff import (
 
 class TariffCapabilitiesTest(unittest.TestCase):
     """Verify feature detection for supported account response shapes."""
+
+    def test_setup_registers_account_devices_without_deprecated_mapping(self) -> None:
+        """Register all account devices without unpacking DeviceInfo."""
+        api = Mock(login=AsyncMock(return_value=True), fetch_accounts=AsyncMock())
+        api.fetch_accounts.return_value = []
+        coordinator = Mock(
+            data={},
+            async_config_entry_first_refresh=AsyncMock(),
+        )
+        entry = Mock(
+            entry_id="test-entry",
+            data={
+                "email": "test@example.com",
+                "password": "test-password",
+                "account_numbers": ["account-1", "account-2"],
+                "account_number": "account-1",
+            },
+            options={},
+        )
+        hass = Mock(data={})
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        hass.services.has_service.return_value = True
+        registry = Mock()
+        with (
+            patch(
+                "custom_components.octopus_germany.lifecycle.OctopusGermany",
+                return_value=api,
+            ),
+            patch(
+                "custom_components.octopus_germany.lifecycle.OctopusDataCoordinator",
+                return_value=coordinator,
+            ),
+            patch(
+                "custom_components.octopus_germany.lifecycle.async_setup_statistics_import",
+                new=AsyncMock(),
+            ),
+            patch(
+                "custom_components.octopus_germany.lifecycle.dr.async_get",
+                return_value=registry,
+            ),
+            patch(
+                "custom_components.octopus_germany.lifecycle._migrate_legacy_device_entity_ids"
+            ),
+            patch(
+                "custom_components.octopus_germany.lifecycle.async_register_services",
+                new=AsyncMock(),
+            ),
+            patch.object(DeviceInfo, "keys", side_effect=AssertionError("Deprecated")),
+        ):
+            self.assertTrue(asyncio.run(async_setup_integration_entry(hass, entry)))  # noqa: PT009
+
+        self.assertEqual(registry.async_get_or_create.call_count, 2)  # noqa: PT009
+        for index, account in enumerate(["account-1", "account-2"]):
+            self.assertEqual(  # noqa: PT009
+                registry.async_get_or_create.call_args_list[index].kwargs,
+                {
+                    "config_entry_id": "test-entry",
+                    "identifiers": {("octopus_germany", account)},
+                    "name": f"Octopus Energy Germany ({account})",
+                    "manufacturer": "Octopus Energy Germany",
+                    "configuration_url": "https://my.octopusenergy.de/",
+                    "entry_type": DeviceEntryType.SERVICE,
+                },
+            )
 
     def test_config_flow_does_not_declare_obsolete_connection_class(self) -> None:
         assert "CONNECTION_CLASS" not in OctopusGermanyConfigFlow.__dict__
