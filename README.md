@@ -51,6 +51,7 @@ Sign up through my referral link and receive **150 €** as a bill credit. Eligi
   - Time of Use tariffs (GO, STANDARD rates)
   - Dynamic tariffs (with real-time pricing using unit rate forecasts)
   - Heat tariffs (for heat pumps)
+- The electricity price sensor uses measurement statistics in €/kWh. Its dynamic `rates` and `unit_rate_forecast` attributes remain available live but are not stored in Recorder.
 - **Section 14a Grid Fees**: OE-reported module and current variable grid fee with standardized NT/ST/HT attributes and full rate schedule, plus a combined gross price sensor with today's tariff/Module 3 price combinations and intervals
 - **Cost Report Service**: Export a monthly or yearly daily tariff-block estimate using agreement prices and the selected network operator's API-reported module and time-valid fees; heat tariffs are supported. Not suitable for reliable dynamic-tariff billing without actual historical interval prices; forecasts are not historical prices.
 - Generated smart-meter and cost-report CSVs are stored under `/config/octopus_germany/exports`; Home Assistant provides a persistent notification with a file-scoped bearer-token download link. Validity defaults to 24 hours and is configurable in integration options (1 to 168 hours); existing links retain their original expiry.

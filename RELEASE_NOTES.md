@@ -1,5 +1,18 @@
 # Release Notes
 
+## Version 0.0.206 (2026-12-06)
+
+### Fixes
+
+- Correct electricity price sensor statistics by using the measurement state
+  class without the monetary device class, while retaining the `€/kWh` unit.
+  Home Assistant may prompt you once to fix or clear old statistics after the
+  update. Existing historical statistics are not automatically deleted or
+  corrected.
+- Prevent large dynamic electricity price forecasts from exceeding the
+  Recorder attribute limit. `rates` and `unit_rate_forecast` remain available
+  live for cards, templates and automations, but are no longer recorded.
+
 ## Version 0.0.205 (2026-12-02)
 
 ### Fixes

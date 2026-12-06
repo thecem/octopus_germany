@@ -730,6 +730,8 @@ class OctopusCombinedElectricityPriceSensor(CoordinatorEntity, SensorEntity):
 class OctopusElectricityPriceSensor(CoordinatorEntity, SensorEntity):
     """Sensor for Octopus Germany electricity price."""
 
+    _unrecorded_attributes = frozenset({"rates", "unit_rate_forecast"})
+
     def __init__(
         self, account_number: str, coordinator: OctopusDataCoordinator
     ) -> None:
@@ -739,9 +741,8 @@ class OctopusElectricityPriceSensor(CoordinatorEntity, SensorEntity):
         self._account_number = account_number
         self._attr_name = f"Octopus {account_number} Electricity Price"
         self._attr_unique_id = f"octopus_{account_number}_electricity_price"
-        self._attr_device_class = SensorDeviceClass.MONETARY
         self._attr_native_unit_of_measurement = "€/kWh"
-        self._attr_state_class = SensorStateClass.TOTAL
+        self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_has_entity_name = False
         self._attributes = {}
         self._cancel_price_update = None

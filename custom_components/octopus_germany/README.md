@@ -218,6 +218,7 @@ replace `a_xxxxxxxx` with your lower-case account number and
 
 - **Entity ID**: `sensor.octopus_<account_number>_electricity_price`
 - **Description**: Shows the current electricity price in €/kWh
+- **Statistics**: Measurement statistics in €/kWh. Home Assistant may prompt you to fix or clear old statistics after the update; existing historical statistics are not automatically deleted or corrected.
 - **Tariff support**:
   - **Simple tariffs**: Displays the fixed rate
   - **Time of Use tariffs**: Automatically updates to show the currently active rate based on the time of day
@@ -245,6 +246,8 @@ replace `a_xxxxxxxx` with your lower-case account number and
   - `agreement_is_active`, `agreement_is_revoked`, `agreement_is_terminated`: Status of the currently selected agreement
   - `agreement_prices`: Gross, net and VAT details for every price tier in the current agreement
   - `agreements`: All electricity agreements returned by OE, including past, current and scheduled entries, with validity, status, unit-price tiers, net monthly standing charge and validity-dated gross standing charge rates
+
+  `rates` and `unit_rate_forecast` remain available live for cards, templates and automations, but are excluded from Recorder to avoid oversized state attributes.
 
   Agreement standing-charge fields are retrieved separately from the comprehensive account query to keep that query within the OEG complexity budget.
 
