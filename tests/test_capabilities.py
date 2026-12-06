@@ -14,15 +14,19 @@ from urllib.parse import parse_qs, urlsplit
 import homeassistant  # noqa: F401
 import voluptuous as vol
 from aiohttp import ClientConnectionError, web
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from custom_components.octopus_germany import _async_fetch_account_data
+from custom_components.octopus_germany.api.accounts import AccountDiscoveryError
 from custom_components.octopus_germany.api.queries import (
     AGREEMENT_STANDING_CHARGES_QUERY,
     ELECTRICITY_METERS_QUERY,
     VEHICLE_DETAILS_QUERY,
 )
 from custom_components.octopus_germany.binary_sensor import (
+    OctopusIntelligentDispatchingBinarySensor,
     _create_intelligent_binary_entities,
 )
 from custom_components.octopus_germany.config_flow import (
@@ -39,7 +43,10 @@ from custom_components.octopus_germany.const import (
     INTELLIGENT_UPDATE_INTERVAL,
     UPDATE_INTERVAL,
 )
-from custom_components.octopus_germany.coordinator import normalize_update_interval
+from custom_components.octopus_germany.coordinator import (
+    OctopusDataCoordinator,
+    normalize_update_interval,
+)
 from custom_components.octopus_germany.cost_report import (
     build_cost_report_basis_rows,
     build_daily_cost_report,
@@ -82,10 +89,14 @@ from custom_components.octopus_germany.file_exports import (
 )
 from custom_components.octopus_germany.grid_fee_schedule import load_grid_fee_schedule
 from custom_components.octopus_germany.lifecycle import (
+    _merge_intelligent_coordinator_data,
     _migrate_legacy_device_entity_ids,
 )
 from custom_components.octopus_germany.lifecycle import (
     async_setup_entry as async_setup_integration_entry,
+)
+from custom_components.octopus_germany.lifecycle import (
+    async_unload_entry as async_unload_integration_entry,
 )
 from custom_components.octopus_germany.models import (
     TariffCapabilities,
@@ -104,6 +115,7 @@ from custom_components.octopus_germany.octopus_germany import (
     TokenManager,
 )
 from custom_components.octopus_germany.sensor import (
+    OctopusElectricityBalanceSensor,
     OctopusElectricitySmartMeterReadingsSensor,
     OctopusSmartChargingSessionsSensor,
     _create_device_entities,
@@ -120,6 +132,7 @@ from custom_components.octopus_germany.service_handlers import (
     _is_eam_2025_module3_prefill,
     _measurement_range_bounds,
     _parse_manual_module3_rates,
+    _resolve_account_context,
     _summarize_measurement_metadata,
 )
 from custom_components.octopus_germany.services import (
@@ -146,6 +159,313 @@ from custom_components.octopus_germany.tariff import (
 
 class TariffCapabilitiesTest(unittest.TestCase):
     """Verify feature detection for supported account response shapes."""
+
+    def test_setup_retries_failed_login_without_guessing_the_cause(self) -> None:
+        """A failed login may be transient and must not permanently fail setup."""
+        api = Mock(login=AsyncMock(return_value=False), fetch_accounts=AsyncMock())
+        hass = Mock()
+        entry = Mock(data={"email": "test@example.com", "password": "test-password"})
+
+        with patch(
+            "custom_components.octopus_germany.lifecycle.OctopusGermany",
+            return_value=api,
+        ):
+            with self.assertRaises(ConfigEntryNotReady):
+                asyncio.run(async_setup_integration_entry(hass, entry))
+
+        api.fetch_accounts.assert_not_awaited()
+        hass.config_entries.async_forward_entry_setups.assert_not_called()
+
+    def test_setup_retries_after_real_login_transport_failures(self) -> None:
+        """Transport exceptions from the GraphQL client lead to an HA retry."""
+        for error in (ClientConnectionError("offline"), TimeoutError()):
+            with self.subTest(error=type(error).__name__):
+                api = object.__new__(OctopusGermany)
+                api._email = "test@example.com"  # noqa: SLF001
+                api._password = "test-password"  # noqa: SLF001
+                api._token_manager = TokenManager()  # noqa: SLF001
+                client = Mock(execute_async=AsyncMock(side_effect=error))
+                hass = Mock()
+                entry = Mock(
+                    data={"email": "test@example.com", "password": "test-password"}
+                )
+                with (
+                    patch(
+                        "custom_components.octopus_germany.lifecycle.OctopusGermany",
+                        return_value=api,
+                    ),
+                    patch(
+                        "custom_components.octopus_germany.octopus_germany.GraphqlClient",
+                        return_value=client,
+                    ),
+                    patch(
+                        "custom_components.octopus_germany.octopus_germany.asyncio.sleep",
+                        new=AsyncMock(),
+                    ),
+                    self.assertRaises(ConfigEntryNotReady),
+                ):
+                    asyncio.run(async_setup_integration_entry(hass, entry))
+                assert client.execute_async.await_count == 5
+
+    def test_setup_handles_account_discovery_failure(self) -> None:
+        """Stored account numbers allow setup; otherwise Home Assistant retries."""
+
+        async def exercise(error: Exception, has_stored_account: bool) -> None:
+            hass = Mock()
+            hass.config_entries.async_forward_entry_setups = AsyncMock()
+            entry = Mock(
+                entry_id="test-entry",
+                data={
+                    "email": "test@example.com",
+                    "password": "test-password",
+                    **({"account_number": "account-1"} if has_stored_account else {}),
+                },
+                options={},
+            )
+            api = Mock(
+                login=AsyncMock(return_value=True),
+                fetch_accounts=AsyncMock(side_effect=error),
+            )
+            coordinator = Mock(data={}, async_config_entry_first_refresh=AsyncMock())
+            with (
+                patch(
+                    "custom_components.octopus_germany.lifecycle.OctopusGermany",
+                    return_value=api,
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.OctopusDataCoordinator",
+                    return_value=coordinator,
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.async_setup_statistics_import",
+                    new=AsyncMock(),
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.dr.async_get",
+                    return_value=Mock(),
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle._migrate_legacy_device_entity_ids"
+                ),
+            ):
+                if has_stored_account:
+                    assert await async_setup_integration_entry(hass, entry)
+                    assert entry.runtime_data.account_numbers == ["account-1"]
+                else:
+                    with self.assertRaises(ConfigEntryNotReady):
+                        await async_setup_integration_entry(hass, entry)
+                    hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+        for error in (ClientConnectionError("offline"), AccountDiscoveryError("API")):
+            asyncio.run(exercise(error, False))
+            asyncio.run(exercise(error, True))
+
+    def test_setup_reports_unusable_accounts_as_retryable(self) -> None:
+        """Do not silently fail when no account can be used during setup."""
+        for accounts, stored in (
+            ([], False),
+            ([{"number": "A-CLOSED", "status": "DORMANT"}], False),
+            ([{"number": "A-CLOSED", "status": "DORMANT"}], True),
+        ):
+            with self.subTest(accounts=accounts, stored=stored):
+                hass = Mock()
+                hass.config_entries.async_forward_entry_setups = AsyncMock()
+                entry = Mock(
+                    data={
+                        "email": "test@example.com",
+                        "password": "test-password",
+                        **({"account_number": "A-CLOSED"} if stored else {}),
+                    },
+                    options={},
+                )
+                api = Mock(
+                    login=AsyncMock(return_value=True),
+                    fetch_accounts=AsyncMock(return_value=accounts),
+                )
+                with (
+                    patch(
+                        "custom_components.octopus_germany.lifecycle.OctopusGermany",
+                        return_value=api,
+                    ),
+                    self.assertRaises(ConfigEntryNotReady),  # noqa: PT027
+                ):
+                    asyncio.run(async_setup_integration_entry(hass, entry))
+                hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+    def test_setup_retry_recovers_when_account_becomes_active(self) -> None:
+        """A later successful discovery can complete setup without replacing the entry."""
+
+        async def exercise() -> None:
+            hass = Mock()
+            hass.config_entries.async_forward_entry_setups = AsyncMock()
+            entry = Mock(
+                entry_id="test-entry",
+                data={"email": "test@example.com", "password": "test-password"},
+                options={},
+            )
+            api = Mock(
+                login=AsyncMock(return_value=True),
+                fetch_accounts=AsyncMock(
+                    side_effect=[
+                        [{"number": "A-EXAMPLE", "status": "DORMANT"}],
+                        [{"number": "A-EXAMPLE", "status": "ACTIVE"}],
+                    ]
+                ),
+            )
+            coordinator = Mock(data={}, async_config_entry_first_refresh=AsyncMock())
+            with (
+                patch(
+                    "custom_components.octopus_germany.lifecycle.OctopusGermany",
+                    return_value=api,
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.OctopusDataCoordinator",
+                    return_value=coordinator,
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.async_setup_statistics_import",
+                    new=AsyncMock(),
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.dr.async_get",
+                    return_value=Mock(),
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle._migrate_legacy_device_entity_ids"
+                ),
+            ):
+                with self.assertRaises(ConfigEntryNotReady):  # noqa: PT027
+                    await async_setup_integration_entry(hass, entry)
+                hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+                assert await async_setup_integration_entry(hass, entry)
+                assert entry.runtime_data.account_numbers == ["A-EXAMPLE"]
+                hass.config_entries.async_forward_entry_setups.assert_awaited_once()
+
+        asyncio.run(exercise())
+
+    def test_base_poll_failure_retries_setup_and_recovers_availability(self) -> None:
+        """A failed poll must not make stale account data look current."""
+
+        async def exercise() -> None:
+            hass = Mock(data={}, is_stopping=False, loop=asyncio.get_running_loop())
+            hass.config_entries.async_forward_entry_setups = AsyncMock()
+            entry = Mock(
+                entry_id="test-entry",
+                state=ConfigEntryState.SETUP_IN_PROGRESS,
+                pref_disable_polling=True,
+                data={
+                    "email": "test@example.com",
+                    "password": "test-password",
+                    "account_numbers": ["account-1", "account-2"],
+                    "account_number": "account-1",
+                },
+                options={},
+            )
+            api = Mock(
+                login=AsyncMock(return_value=True),
+                fetch_accounts=AsyncMock(return_value=[]),
+            )
+            account_data = {"account-1": {"devices": []}}
+            fetch = AsyncMock(side_effect=[{}, account_data, {}, account_data])
+            with (
+                patch(
+                    "custom_components.octopus_germany.lifecycle.OctopusGermany",
+                    return_value=api,
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle._async_fetch_account_data",
+                    new=fetch,
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.async_setup_statistics_import",
+                    new=AsyncMock(),
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle.dr.async_get",
+                    return_value=Mock(),
+                ),
+                patch(
+                    "custom_components.octopus_germany.lifecycle._migrate_legacy_device_entity_ids"
+                ),
+            ):
+                with self.assertRaises(ConfigEntryNotReady):
+                    await async_setup_integration_entry(hass, entry)
+                hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+                assert await async_setup_integration_entry(hass, entry)
+                coordinator = entry.runtime_data.coordinator
+                assert isinstance(coordinator, OctopusDataCoordinator)
+                entity = OctopusElectricityBalanceSensor("account-1", coordinator)
+                missing_account = OctopusElectricityBalanceSensor(
+                    "account-2", coordinator
+                )
+                assert entity.available
+                assert not missing_account.available
+                setattr(  # noqa: B010
+                    coordinator.update_method,
+                    "last_api_call",
+                    datetime.now(UTC) - timedelta(hours=1),
+                )
+                await coordinator.async_refresh()
+                assert not coordinator.last_update_success
+                assert not entity.available
+                assert coordinator.data == account_data
+
+                setattr(  # noqa: B010
+                    coordinator.update_method, "last_api_call", datetime.now(UTC)
+                )
+                await coordinator.async_refresh()
+                assert coordinator.last_update_success
+                assert entity.available
+                assert fetch.await_count == 4
+                await coordinator.async_shutdown()
+
+        asyncio.run(exercise())
+
+    def test_intelligent_refresh_does_not_hide_base_poll_failure(self) -> None:
+        """An Intelligent update cannot mark a failed base poll as successful."""
+        coordinator = Mock(
+            data={"account-1": {"devices": []}}, last_update_success=False
+        )
+        intelligent = Mock(data={"account-1": {"devices": [{"id": "device-1"}]}})
+
+        _merge_intelligent_coordinator_data(coordinator, intelligent)
+
+        assert not coordinator.last_update_success
+        coordinator.async_update_listeners.assert_called_once()
+
+    def test_dispatch_sensor_cleans_up_its_coordinator_and_timer(self) -> None:
+        """Unsubscribe the listener and timer when the sensor is removed."""
+        listener_cancel = Mock()
+        timer_cancel = Mock()
+        coordinator = Mock(
+            data={"account-1": {"devices": []}},
+            async_add_listener=Mock(return_value=listener_cancel),
+        )
+        sensor = OctopusIntelligentDispatchingBinarySensor(
+            "account-1", coordinator, "device-1", "Car"
+        )
+        sensor.hass = Mock()
+        with patch(
+            "custom_components.octopus_germany.binary_sensor.async_track_time_interval",
+            return_value=timer_cancel,
+        ) as track_interval:
+            asyncio.run(sensor.async_added_to_hass())
+            coordinator.async_add_listener.assert_called_once_with(
+                sensor._handle_coordinator_update,
+                None,  # noqa: SLF001
+            )
+            track_interval.assert_called_once_with(
+                sensor.hass,
+                sensor._periodic_update,  # noqa: SLF001
+                timedelta(seconds=30),
+            )
+            with patch.object(sensor, "async_write_ha_state") as write_state:
+                track_interval.call_args.args[1](datetime.now(UTC))
+                write_state.assert_called_once_with()
+            sensor._call_on_remove_callbacks()  # noqa: SLF001
+        listener_cancel.assert_called_once_with()
+        timer_cancel.assert_called_once_with()
 
     def test_setup_registers_account_devices_without_deprecated_mapping(self) -> None:
         """Register all account devices without unpacking DeviceInfo."""
@@ -177,7 +497,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
             patch(
                 "custom_components.octopus_germany.lifecycle.OctopusDataCoordinator",
                 return_value=coordinator,
-            ),
+            ) as coordinator_factory,
             patch(
                 "custom_components.octopus_germany.lifecycle.async_setup_statistics_import",
                 new=AsyncMock(),
@@ -189,14 +509,17 @@ class TariffCapabilitiesTest(unittest.TestCase):
             patch(
                 "custom_components.octopus_germany.lifecycle._migrate_legacy_device_entity_ids"
             ),
-            patch(
-                "custom_components.octopus_germany.lifecycle.async_register_services",
-                new=AsyncMock(),
-            ),
             patch.object(DeviceInfo, "keys", side_effect=AssertionError("Deprecated")),
         ):
             self.assertTrue(asyncio.run(async_setup_integration_entry(hass, entry)))  # noqa: PT009
 
+        self.assertIs(entry.runtime_data.api, api)  # noqa: PT009
+        self.assertIs(coordinator_factory.call_args.kwargs["config_entry"], entry)  # noqa: PT009
+        self.assertIs(entry.runtime_data.coordinator, coordinator)  # noqa: PT009
+        self.assertEqual(  # noqa: PT009
+            entry.runtime_data.account_numbers, ["account-1", "account-2"]
+        )
+        self.assertIsNone(entry.runtime_data.intelligent_coordinator)  # noqa: PT009
         self.assertEqual(registry.async_get_or_create.call_count, 2)  # noqa: PT009
         for index, account in enumerate(["account-1", "account-2"]):
             self.assertEqual(  # noqa: PT009
@@ -210,6 +533,52 @@ class TariffCapabilitiesTest(unittest.TestCase):
                     "entry_type": DeviceEntryType.SERVICE,
                 },
             )
+
+    def test_runtime_data_resolves_the_matching_loaded_account(self) -> None:
+        """Find the right coordinator and API without using a global data cache."""
+        first_coordinator = Mock(data={"account-1": {}})
+        second_coordinator = Mock(data={"account-2": {}})
+        first_api, second_api = Mock(), Mock()
+        hass = Mock()
+        hass.config_entries.async_loaded_entries.return_value = [
+            Mock(runtime_data=Mock(coordinator=first_coordinator, api=first_api)),
+            Mock(runtime_data=Mock(coordinator=second_coordinator, api=second_api)),
+        ]
+        self.assertEqual(  # noqa: PT009
+            _resolve_account_context(hass, "account-2"),
+            (second_coordinator, second_api),
+        )
+        with self.assertRaises(ServiceValidationError):
+            _resolve_account_context(hass, "unloaded-account")
+
+    def test_unloading_entries_keeps_integration_services(self) -> None:
+        """Actions stay registered even after the last entry unloads."""
+
+        async def exercise(other_entry_loaded: bool) -> None:
+            coordinator = Mock(async_shutdown=AsyncMock())
+            intelligent = Mock(async_shutdown=AsyncMock())
+            entry = Mock(
+                entry_id="entry-1",
+                runtime_data=Mock(
+                    coordinator=coordinator, intelligent_coordinator=intelligent
+                ),
+            )
+            hass = Mock()
+            hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+            hass.config_entries.async_loaded_entries.return_value = [
+                entry,
+                *([Mock(entry_id="entry-2")] if other_entry_loaded else []),
+            ]
+            hass.services.has_service.return_value = True
+            self.assertTrue(  # noqa: PT009
+                await async_unload_integration_entry(hass, entry)
+            )
+            coordinator.async_shutdown.assert_awaited_once()
+            intelligent.async_shutdown.assert_awaited_once()
+            hass.services.async_remove.assert_not_called()
+
+        asyncio.run(exercise(other_entry_loaded=True))
+        asyncio.run(exercise(other_entry_loaded=False))
 
     def test_config_flow_does_not_declare_obsolete_connection_class(self) -> None:
         assert "CONNECTION_CLASS" not in OctopusGermanyConfigFlow.__dict__
@@ -617,12 +986,11 @@ class TariffCapabilitiesTest(unittest.TestCase):
         }
         coordinator = Mock(data={"account-1": account_data}, last_update_success=True)
         hass = Mock()
-        hass.data = {
-            "octopus_germany": {
-                "entry-1": {"coordinator": coordinator, "account_number": "account-1"}
-            }
-        }
-        entry = Mock(entry_id="entry-1", data={"account_numbers": ["account-1"]})
+        entry = Mock(
+            entry_id="entry-1",
+            data={"account_numbers": ["account-1"]},
+            runtime_data=Mock(coordinator=coordinator, account_number="account-1"),
+        )
         add_entities = Mock()
         asyncio.run(async_setup_sensor_entry(hass, entry, add_entities))
         sensor = next(
@@ -690,12 +1058,11 @@ class TariffCapabilitiesTest(unittest.TestCase):
         }
         coordinator = Mock(data={"account-1": account_data})
         hass = Mock()
-        hass.data = {
-            "octopus_germany": {
-                "entry-1": {"coordinator": coordinator, "account_number": "account-1"}
-            }
-        }
-        entry = Mock(entry_id="entry-1", data={"account_numbers": ["account-1"]})
+        entry = Mock(
+            entry_id="entry-1",
+            data={"account_numbers": ["account-1"]},
+            runtime_data=Mock(coordinator=coordinator, account_number="account-1"),
+        )
         add_entities = Mock()
 
         asyncio.run(async_setup_sensor_entry(hass, entry, add_entities))
@@ -870,12 +1237,11 @@ class TariffCapabilitiesTest(unittest.TestCase):
         }
         coordinator = Mock(data={"account-1": account_data})
         hass = Mock()
-        hass.data = {
-            "octopus_germany": {
-                "entry-1": {"coordinator": coordinator, "account_number": "account-1"}
-            }
-        }
-        entry = Mock(entry_id="entry-1", data={"account_numbers": ["account-1"]})
+        entry = Mock(
+            entry_id="entry-1",
+            data={"account_numbers": ["account-1"]},
+            runtime_data=Mock(coordinator=coordinator, account_number="account-1"),
+        )
         add_entities = Mock()
 
         asyncio.run(async_setup_sensor_entry(hass, entry, add_entities))
@@ -1217,9 +1583,12 @@ class TariffCapabilitiesTest(unittest.TestCase):
         refresh = AsyncMock(side_effect=RuntimeError("temporary failure"))
         manager.set_refresh_callback(refresh)
 
-        with patch(
-            "custom_components.octopus_germany.octopus_germany.asyncio.sleep",
-            new=AsyncMock(side_effect=[None, asyncio.CancelledError()]),
+        with (
+            patch(
+                "custom_components.octopus_germany.octopus_germany.asyncio.sleep",
+                new=AsyncMock(side_effect=[None, asyncio.CancelledError()]),
+            ),
+            self.assertRaises(asyncio.CancelledError),
         ):
             asyncio.run(manager._auto_refresh_token())
 
@@ -1469,12 +1838,10 @@ class TariffCapabilitiesTest(unittest.TestCase):
         intelligent = Mock()
         intelligent.async_request_refresh = AsyncMock()
         hass = Mock()
-        hass.data = {
-            "octopus_germany": {
-                "entry-1": {"intelligent_coordinator": intelligent},
-                "entry-2": {"intelligent_coordinator": None},
-            }
-        }
+        hass.config_entries.async_loaded_entries.return_value = [
+            Mock(runtime_data=Mock(intelligent_coordinator=intelligent)),
+            Mock(runtime_data=Mock(intelligent_coordinator=None)),
+        ]
 
         asyncio.run(async_handle_refresh_intelligent_data(hass, Mock()))
 
@@ -1484,18 +1851,18 @@ class TariffCapabilitiesTest(unittest.TestCase):
         intelligent = Mock()
         intelligent.async_request_refresh = AsyncMock()
         hass = Mock()
-        hass.data = {
-            "octopus_germany": {
-                "entry-1": {
-                    "account_numbers": ["account-1"],
-                    "intelligent_coordinator": intelligent,
-                },
-                "entry-2": {
-                    "account_numbers": ["account-2"],
-                    "intelligent_coordinator": Mock(),
-                },
-            }
-        }
+        hass.config_entries.async_loaded_entries.return_value = [
+            Mock(
+                runtime_data=Mock(
+                    account_numbers=["account-1"], intelligent_coordinator=intelligent
+                )
+            ),
+            Mock(
+                runtime_data=Mock(
+                    account_numbers=["account-2"], intelligent_coordinator=Mock()
+                )
+            ),
+        ]
 
         refreshed = asyncio.run(async_request_intelligent_refresh(hass, "account-1"))
 
@@ -2007,6 +2374,37 @@ class TariffCapabilitiesTest(unittest.TestCase):
         assert get_next_grid_fee_change(
             grid_fees, datetime.fromisoformat("2026-09-20T23:30:00+02:00")
         ) == datetime.fromisoformat("2026-09-21T00:00:00+02:00")
+
+    def test_grid_fee_sensors_follow_coordinator_availability(self) -> None:
+        """Do not show stale grid fees as available after a failed poll."""
+        coordinator = Mock(
+            last_update_success=True,
+            data={
+                "account-1": {
+                    "variable_grid_fees": {
+                        "module": "MODULE_1",
+                        "rates": [
+                            {
+                                "start_time": "00:00:00",
+                                "end_time": "00:00:00",
+                                "rate_eur_per_kwh": 0.05,
+                            }
+                        ],
+                    }
+                }
+            },
+        )
+        sensors = (
+            OctopusSection14aModuleSensor("account-1", coordinator),
+            OctopusVariableGridFeeSensor("account-1", coordinator),
+        )
+        assert all(sensor.available for sensor in sensors)
+        coordinator.last_update_success = False
+        assert all(not sensor.available for sensor in sensors)
+        coordinator.last_update_success = True
+        assert all(sensor.available for sensor in sensors)
+        coordinator.data = {}
+        assert all(not sensor.available for sensor in sensors)
 
     def test_section_14a_sensors_expose_reported_module_and_active_fee(self) -> None:
         coordinator = Mock()

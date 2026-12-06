@@ -4,8 +4,15 @@ import logging
 from typing import TYPE_CHECKING
 
 import probatio as vol
+from aiohttp import ClientError
 from homeassistant import config_entries
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
+from .api.accounts import AccountDiscoveryError
 from .const import (
     CONF_EMAIL,
     CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS,
@@ -19,6 +26,7 @@ from .const import (
     MIN_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
     UPDATE_INTERVAL,
 )
+from .models import filter_active_accounts
 from .octopus_germany import OctopusGermany
 
 if TYPE_CHECKING:
@@ -26,6 +34,20 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
+
+_EMAIL_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL))
+_PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def _email_used_by_other_entry(
+    hass: HomeAssistant, email: str, current_entry_id: str | None = None
+) -> bool:
+    """Check current emails and reserved unique IDs without changing existing IDs."""
+    return any(
+        entry.entry_id != current_entry_id
+        and (entry.data.get(CONF_EMAIL) == email or entry.unique_id == email)
+        for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+    )
 
 
 def build_options_schema(
@@ -37,8 +59,8 @@ def build_options_schema(
     """Build the options schema with backwards-compatible defaults."""
     return vol.Schema(
         {
-            vol.Required(CONF_EMAIL, default=current_email): str,
-            vol.Required(CONF_PASSWORD): str,
+            vol.Required(CONF_EMAIL, default=current_email): _EMAIL_SELECTOR,
+            vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
             vol.Required(
                 CONF_UPDATE_INTERVAL,
                 default=current_interval,
@@ -62,28 +84,34 @@ def build_options_schema(
 
 
 async def validate_credentials(
-    hass: HomeAssistant, email: str, password: str
+    hass: HomeAssistant,  # noqa: ARG001
+    email: str,
+    password: str,
 ) -> tuple[bool, str | None, dict | None]:
     """Validate the user credentials by attempting API login."""
-    octopus_api = OctopusGermany(email, password)
+    octopus_api = OctopusGermany(email, password, temporary=True)
     try:
         login_success = await octopus_api.login()
 
         if not login_success:
-            return False, "invalid_auth", None
+            return False, octopus_api.last_login_error or "login_failed", None
 
-        # Get the first account if login is successful
         accounts = await octopus_api.fetch_accounts_with_initial_data()
+        active_accounts = filter_active_accounts(accounts)
 
-        if not accounts:
-            return False, "no_accounts", None
-
-        # Return the complete first account data instead of just the number
-        account_data = accounts[0]
-        return True, None, account_data
+    except ClientError, TimeoutError:
+        _LOGGER.warning("Unable to connect while validating credentials")
+        return False, "cannot_connect", None
+    except AccountDiscoveryError as err:
+        _LOGGER.warning("Unable to discover accounts: %s", err)
+        return False, "unknown", None
     except Exception:
         _LOGGER.exception("Unexpected error while validating credentials")
         return False, "unknown", None
+
+    if not active_accounts:
+        return False, "no_active_accounts" if accounts else "no_accounts", None
+    return True, None, dict(active_accounts[0])
 
 
 class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -92,7 +120,9 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     @staticmethod
-    def async_get_options_flow(config_entry: ConfigEntry) -> OctopusGermanyOptionsFlow:
+    def async_get_options_flow(
+        config_entry: ConfigEntry,  # noqa: ARG004
+    ) -> OctopusGermanyOptionsFlow:
         """Get the options flow for this handler."""
         return OctopusGermanyOptionsFlow()
 
@@ -111,6 +141,8 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if valid:
                 await self.async_set_unique_id(email)
                 self._abort_if_unique_id_configured()
+                if _email_used_by_other_entry(self.hass, email):
+                    return self.async_abort(reason="already_configured")
 
                 # Store the complete account data in user_input
                 user_input["account_data"] = account_data
@@ -125,8 +157,8 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_EMAIL): str,
-                    vol.Required(CONF_PASSWORD): str,
+                    vol.Required(CONF_EMAIL): _EMAIL_SELECTOR,
+                    vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
                 }
             ),
             errors=errors,
@@ -141,11 +173,11 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Get the entry from the context
         entry_id = self.context.get("entry_id")
         if not entry_id:
-            # Try to get from unique_id if entry_id is not available
+            # Only the sole entry can be resolved without an entry ID.
             entries = self.hass.config_entries.async_entries(DOMAIN)
-            if not entries:
+            if len(entries) != 1:
                 return self.async_abort(reason="reconfigure_failed")
-            reconfigure_entry = entries[0]  # Use first entry if only one exists
+            reconfigure_entry = entries[0]
         else:
             reconfigure_entry = self.hass.config_entries.async_get_entry(entry_id)
             if reconfigure_entry is None:
@@ -160,7 +192,11 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self.hass, email, password
             )
 
-            if valid:
+            if valid and _email_used_by_other_entry(
+                self.hass, email, reconfigure_entry.entry_id
+            ):
+                errors[CONF_EMAIL] = "already_configured"
+            elif valid:
                 # Update the config entry with new credentials
                 new_data = {
                     **reconfigure_entry.data,
@@ -177,7 +213,7 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     reason="reconfigure_successful",
                 )
 
-            if error:
+            elif error:
                 errors["base"] = error
 
         # Pre-populate with current credentials
@@ -187,8 +223,8 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_EMAIL, default=current_email): str,
-                    vol.Required(CONF_PASSWORD): str,
+                    vol.Required(CONF_EMAIL, default=current_email): _EMAIL_SELECTOR,
+                    vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
                 }
             ),
             errors=errors,
@@ -214,7 +250,11 @@ class OctopusGermanyOptionsFlow(config_entries.OptionsFlow):
                 self.hass, email, password
             )
 
-            if valid:
+            if valid and _email_used_by_other_entry(
+                self.hass, email, self.config_entry.entry_id
+            ):
+                errors[CONF_EMAIL] = "already_configured"
+            elif valid:
                 # Update the config entry with new credentials
                 new_data = {
                     **self.config_entry.data,
@@ -242,7 +282,7 @@ class OctopusGermanyOptionsFlow(config_entries.OptionsFlow):
                     },
                 )
 
-            if error:
+            elif error:
                 errors["base"] = error
 
         # Pre-populate with current credentials

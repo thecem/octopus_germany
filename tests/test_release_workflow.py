@@ -8,7 +8,69 @@ import subprocess
 from pathlib import Path
 from zipfile import ZipFile
 
+import pytest
 import yaml
+
+
+@pytest.mark.parametrize("has_version", [True, False])
+def test_release_body_always_includes_sponsors_and_generated_notes(
+    tmp_path: Path, has_version: bool
+) -> None:
+    """Run the workflow scripts with and without a matching curated section."""
+    repository = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load(
+        (repository / ".github/workflows/tag-and-release.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    steps = workflow["jobs"]["tag-and-release"]["steps"]
+    extract = next(
+        step
+        for step in steps
+        if step.get("name") == "Extract version section from RELEASE_NOTES.md"
+    )
+    build = next(
+        step for step in steps if step.get("name") == "Build final release notes"
+    )
+    section = "## Version 1.2.3 (2026-01-01)\n\nCurated changes\n\n"
+    (tmp_path / "RELEASE_NOTES.md").write_text(
+        (section if has_version else "")
+        + "## Version 1.2.30 (2026-01-01)\n\nWrong version\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "generated_notes.md").write_text(
+        "Generated changes\n", encoding="utf-8"
+    )
+    github_env = tmp_path / "github_env"
+    env = {
+        **os.environ,
+        "VERSION": "1.2.3",
+        "GITHUB_ENV": str(github_env),
+        "MIN_HA_VERSION": "2026.11.0",
+    }
+    subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", extract["run"]],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+    )
+    env["HAS_CURATED_NOTES"] = (
+        github_env.read_text(encoding="utf-8").strip().split("=")[1]
+    )
+    assert env["HAS_CURATED_NOTES"] == ("true" if has_version else "false")
+    subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", build["run"]],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+    )
+    body = (tmp_path / "release_body.md").read_text(encoding="utf-8")
+    assert ("Curated changes" in body) is has_version
+    assert "Wrong version" not in body
+    assert "Generated changes" in body
+    assert "**Minimum HA Version**: 2026.11.0" in body
+    assert body.count("https://github.com/sponsors/thecem") == 1
+    assert body.count("https://ko-fi.com/K3K71LPRM2") == 1
 
 
 def test_marketplace_release_archive_contains_only_tracked_integration_files(

@@ -58,6 +58,12 @@ Important limitation:
 
 ## Services
 
+Actions require a loaded integration entry. Account-based actions use the
+matching account and reject an account present in multiple loaded entries.
+Device preferences use the matching device; if multiple entries are loaded,
+unknown or ambiguous devices are rejected. With one loaded entry, a raw
+Octopus device UUID remains usable even if it is absent from current data.
+
 ### `octopus_germany.refresh_intelligent_data`
 
 Request an immediate refresh of device and dispatch data for all configured accounts with Intelligent tariff support. Accounts without that capability are ignored.
@@ -67,7 +73,6 @@ Example:
 ```yaml
 service: octopus_germany.refresh_intelligent_data
 ```
-### `octopus_germany.set_device_preferences`
 ### `octopus_germany.set_device_preferences`
 
 Sets a target for a vehicle or charge point. Both preferences apply to all seven days. A successful response confirms Octopus API acceptance, not propagation to the vehicle; the service then requests an Intelligent-data refresh.

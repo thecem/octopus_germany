@@ -16,11 +16,9 @@ from custom_components.octopus_germany.const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-_TOKEN_MANAGERS: dict[str, TokenManager] = {}
-
 
 class TokenManager:
-    """Manage one shared JWT and its refresh task."""
+    """Manage one API client's JWT and its refresh task."""
 
     def __init__(self) -> None:
         """Initialize the token manager."""
@@ -39,12 +37,28 @@ class TokenManager:
         """Set the callback used for scheduled token refreshes."""
         self._refresh_callback = callback
 
-    async def start_auto_refresh(self) -> None:
+    def start_auto_refresh(self) -> None:
         """Start the scheduled refresh task."""
         if self._refresh_task is not None:
             self._refresh_task.cancel()
         self._refresh_task = asyncio.create_task(self._auto_refresh_token())
         _LOGGER.debug("Started automatic token refresh task")
+
+    async def stop_auto_refresh(self) -> None:
+        """Stop the refresh task and release credentials held by the callback."""
+        try:
+            if task := self._refresh_task:
+                self._refresh_task = None
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    current_task = asyncio.current_task()
+                    if current_task is not None and current_task.cancelling():
+                        raise
+        finally:
+            self._refresh_callback = None
+            self.clear()
 
     async def _auto_refresh_token(self) -> None:
         """Refresh the token periodically and survive transient failures."""
@@ -67,6 +81,7 @@ class TokenManager:
                     )
         except asyncio.CancelledError:
             _LOGGER.debug("Token auto-refresh task cancelled")
+            raise
 
     @property
     def is_valid(self) -> bool:

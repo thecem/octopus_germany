@@ -13,11 +13,15 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
+from aiohttp import ClientError
 from homeassistant.const import Platform
 from homeassistant.core import callback
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
+from .api.accounts import AccountDiscoveryError
 from .const import (
     CONF_INTELLIGENT_UPDATE_INTERVAL,
     CONF_UPDATE_INTERVAL,
@@ -45,9 +49,8 @@ from .models import (
     select_primary_account,
 )
 from .octopus_germany import OctopusGermany
+from .runtime import OctopusConfigEntry, OctopusRuntimeData
 from .sensor import _register_obis_code, get_account_device_info
-from .service_handlers import async_register_services
-from .services import async_handle_refresh_intelligent_data
 from .statistics import async_setup_statistics_import
 from .tariff import is_product_current, normalize_variable_grid_fees
 
@@ -341,29 +344,22 @@ def _merge_intelligent_coordinator_data(
             )
 
     coordinator.data = merged_data
-    coordinator.last_update_success = True
     coordinator.async_update_listeners()
 
 
-SERVICE_REFRESH_INTELLIGENT_DATA = "refresh_intelligent_data"
-
-
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: OctopusConfigEntry) -> bool:
     """Set up Octopus Germany from a config entry."""
     email = entry.data["email"]
     password = entry.data["password"]
 
     # Initialize API
     api = OctopusGermany(email, password)
+    entry.async_on_unload(api.async_shutdown)
 
-    # Log in only once and reuse the token through the global token manager
+    # Log in once and reuse this entry's token.
     if not await api.login():
-        _LOGGER.error("Failed to authenticate with Octopus Germany API")
-        return False
-
-    # Ensure DOMAIN is initialized in hass.data
-    if DOMAIN not in hass.data:
-        hass.data[DOMAIN] = {}
+        msg = "Unable to log in to the Octopus Germany API"
+        raise ConfigEntryNotReady(msg)
 
     # Enhanced multi-account support with all ledgers
     account_numbers = entry.data.get("account_numbers", [])
@@ -381,12 +377,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     intelligent_polling_interval = normalize_update_interval(
         intelligent_polling_interval, INTELLIGENT_UPDATE_INTERVAL
     )
-    accounts = await api.fetch_accounts()
+    try:
+        accounts = await api.fetch_accounts()
+    except (ClientError, TimeoutError, AccountDiscoveryError) as err:
+        if not account_numbers and not entry.data.get("account_number"):
+            msg = "Unable to discover Octopus accounts"
+            raise ConfigEntryNotReady(msg) from err
+        _LOGGER.warning(
+            "Unable to discover accounts; using stored account numbers: %s", err
+        )
+        accounts = None
     if accounts:
         active_accounts = filter_active_accounts(accounts)
         if not active_accounts:
-            _LOGGER.error("No active accounts found for the provided credentials")
-            return False
+            msg = "No active Octopus accounts found for the provided credentials"
+            raise ConfigEntryNotReady(msg)
         account_numbers = [account["number"] for account in active_accounts]
         electricity_accounts = {
             account["number"]
@@ -403,8 +408,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if single_account:
             account_numbers = [single_account]
         else:
-            _LOGGER.error("No accounts found for the provided credentials")
-            return False
+            msg = "No Octopus accounts found for the provided credentials"
+            raise ConfigEntryNotReady(msg)
 
     primary_account_number = select_primary_account(active_accounts) or (
         account_numbers[0] if account_numbers else None
@@ -474,6 +479,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             time_since_last_call < min_interval
             and hasattr(coordinator, "data")
             and coordinator.data
+            and coordinator.last_update_success
         ):
             _LOGGER.debug(
                 "Throttling API call - returning cached data from %s",
@@ -481,51 +487,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             return coordinator.data
 
-        try:
-            # Let the API class handle token validation
-            _LOGGER.debug(
-                "Fetching data from API at %s", current_time.strftime("%H:%M:%S")
-            )
+        _LOGGER.debug("Fetching data from API at %s", current_time.strftime("%H:%M:%S"))
+        all_accounts_data = await _async_fetch_account_data(
+            api,
+            account_numbers,
+            process_api_data,
+            capabilities_by_account,
+        )
+        if not all_accounts_data:
+            msg = "Failed to fetch data from the API for any account"
+            raise UpdateFailed(msg)
 
-            all_accounts_data = await _async_fetch_account_data(
-                api,
-                account_numbers,
-                process_api_data,
-                capabilities_by_account,
-            )
+        async_update_data.last_api_call = datetime.now(UTC)
+        if intelligent_coordinator and intelligent_coordinator.data:
+            for account_num, intelligent_data in intelligent_coordinator.data.items():
+                if account_num in all_accounts_data:
+                    all_accounts_data[account_num] = merge_normalized_account_data(
+                        all_accounts_data[account_num], intelligent_data
+                    )
 
-            # Update last API call timestamp only on successful calls
-            if all_accounts_data:
-                async_update_data.last_api_call = datetime.now(UTC)
-
-            if not all_accounts_data:
-                _LOGGER.error(
-                    "Failed to fetch data from API for any account, "
-                    "returning last known data"
-                )
-                return coordinator.data if hasattr(coordinator, "data") else {}
-
-            if intelligent_coordinator and intelligent_coordinator.data:
-                for (
-                    account_num,
-                    intelligent_data,
-                ) in intelligent_coordinator.data.items():
-                    if account_num in all_accounts_data:
-                        all_accounts_data[account_num] = merge_normalized_account_data(
-                            all_accounts_data[account_num], intelligent_data
-                        )
-
-            _LOGGER.debug(
-                "Successfully fetched data from API at %s for %d accounts",
-                datetime.now(UTC).strftime("%H:%M:%S"),
-                len(all_accounts_data),
-            )
-            return all_accounts_data
-
-        except Exception:
-            _LOGGER.exception("Unexpected error during data update")
-            # Return previous data if available, empty dict otherwise
-            return coordinator.data if hasattr(coordinator, "data") else {}
+        _LOGGER.debug(
+            "Successfully fetched data from API at %s for %d accounts",
+            datetime.now(UTC).strftime("%H:%M:%S"),
+            len(all_accounts_data),
+        )
+        return all_accounts_data
 
     async def process_api_data(
         data: dict[str, Any],
@@ -588,15 +574,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         # Handle dispatch data if it exists
         # Try to fall back to cached data from coordinator if API omits the field
-        cached_account = {}
-        try:
-            cached_coordinator = (
-                hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("coordinator")
-            )
-            if cached_coordinator and cached_coordinator.data:
-                cached_account = cached_coordinator.data.get(account_number, {}) or {}
-        except Exception:
-            cached_account = {}
+        cached_account = (coordinator.data or {}).get(account_number, {})
 
         if "plannedDispatches" not in data:
             planned_dispatches = cached_account.get("planned_dispatches", [])
@@ -962,6 +940,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = OctopusDataCoordinator(
         hass,
         _LOGGER,
+        config_entry=entry,
         name=f"{DOMAIN}_{primary_account_number}",
         update_method=async_update_data,
         update_interval_minutes=polling_interval,
@@ -977,6 +956,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         intelligent_coordinator = OctopusDataCoordinator(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=f"{DOMAIN}_{primary_account_number}_intelligent",
             update_method=async_update_intelligent_data,
             update_interval_minutes=intelligent_polling_interval,
@@ -987,7 +967,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         def _merge_intelligent_update() -> None:
             _merge_intelligent_coordinator_data(coordinator, intelligent_coordinator)
 
-        intelligent_coordinator.async_add_listener(_merge_intelligent_update)
+        entry.async_on_unload(
+            intelligent_coordinator.async_add_listener(_merge_intelligent_update)
+        )
 
     # Log the account data after update to help diagnose attribute issues
     if coordinator.data and primary_account_number in coordinator.data:
@@ -1012,16 +994,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, api, coordinator, account_numbers, entry
     )
 
-    # Store API, account number and coordinator in hass.data
-    hass.data[DOMAIN][entry.entry_id] = {
-        "statistics_reconciler": statistics_reconciler,
-        "api": api,
-        "account_number": primary_account_number,
-        "account_numbers": account_numbers,
-        "capabilities_by_account": capabilities_by_account,
-        "coordinator": coordinator,
-        "intelligent_coordinator": intelligent_coordinator,
-    }
+    entry.runtime_data = OctopusRuntimeData(
+        statistics_reconciler=statistics_reconciler,
+        api=api,
+        account_number=primary_account_number,
+        account_numbers=account_numbers,
+        capabilities_by_account=capabilities_by_account,
+        coordinator=coordinator,
+        intelligent_coordinator=intelligent_coordinator,
+    )
 
     # Register account service devices before setting up platforms
     device_registry = dr.async_get(hass)
@@ -1042,37 +1023,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(entry.add_update_listener(_async_update_options))
 
-    await async_register_services(
-        hass,
-        entry,
-        api,
-        coordinator,
-        lambda: hass.data[DOMAIN][entry.entry_id].get("intelligent_coordinator"),
-    )
-
-    if not hass.services.has_service(DOMAIN, SERVICE_REFRESH_INTELLIGENT_DATA):
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_REFRESH_INTELLIGENT_DATA,
-            lambda call: async_handle_refresh_intelligent_data(hass, call),
-        )
-
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: OctopusConfigEntry) -> bool:
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        data = hass.data[DOMAIN].get(entry.entry_id, {})
-        if intelligent_coordinator := data.get("intelligent_coordinator"):
+        data = entry.runtime_data
+        if intelligent_coordinator := data.intelligent_coordinator:
             await intelligent_coordinator.async_shutdown()
-        await data["coordinator"].async_shutdown()
-        hass.data[DOMAIN].pop(entry.entry_id)
-        if not hass.data[DOMAIN] and hass.services.has_service(
-            DOMAIN, SERVICE_REFRESH_INTELLIGENT_DATA
-        ):
-            hass.services.async_remove(DOMAIN, SERVICE_REFRESH_INTELLIGENT_DATA)
-
+        await data.coordinator.async_shutdown()
     return unload_ok
 
 

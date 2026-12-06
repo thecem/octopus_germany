@@ -121,6 +121,15 @@ GitHub rate-limit notices or failed refreshes.
 2. Restart Home Assistant
 3. Add the integration via the UI under **Settings** > **Devices & Services** > **Add Integration**
 
+### Removing the integration
+
+Remove the Octopus Germany integration under **Settings** > **Devices & Services**.
+To uninstall its code as well, remove it from Marketplace (or delete the manually
+installed `custom_components/octopus_germany` directory) and restart Home Assistant.
+Exported files under `/config/octopus_germany/exports` are not removed by the
+integration; delete them manually only if no longer needed. Check Home Assistant's
+statistics tools before deciding whether to remove historical statistics.
+
 ## Configuration
 
 The integration is configured via the Home Assistant UI:
@@ -130,9 +139,31 @@ The integration is configured via the Home Assistant UI:
 3. Enter your Octopus Energy Germany email and password
 4. The integration will automatically fetch your account number and set up the entities
 
+Each entry must use a distinct email address. When credentials change, the
+original email remains reserved as the entry's existing unique ID; neither
+entity IDs nor unique IDs are renamed by this check.
+
+If all discovered accounts have an inactive status, credential validation
+shows an error. Home Assistant retries setup when no active account is
+available, or no account is found and no saved account number is available.
+Responses without a status remain supported.
+
+Integration entities now use names relative to their associated Home Assistant
+device. Displayed names may change after updating; existing entity IDs, unique
+IDs, and custom entity settings are retained. New entities may receive
+different default entity IDs. Check the entity registry before using an ID in
+automations or templates.
+
 ### Polling and tariff availability
 
 Base account and meter data are polled every 30 minutes by default. When Intelligent tariff support is detected, device and dispatch data use a separate three-minute coordinator. Both intervals can be configured in the integration options from 1 to 60 minutes. Electricity price sensors also update locally at Time-of-Use tariff boundaries, without waiting for the next base poll. Variable grid-fee entries with a `00:00:00` to `00:00:00` interval are treated as fallbacks behind specific intervals.
+
+If a base-data poll fails for every account in an entry, coordinator-backed
+entities become unavailable until a successful poll. Home Assistant retries
+setup when the first poll fails.
+It also retries after a failed login. During credential validation, network
+errors are reported separately; other login failures do not assert that the
+password is wrong. Validation uses a separate token from the running entry.
 
 All-day grid-fee intervals supplied by the Octopus Energy (OE) API are logged at DEBUG level, not as recurring warnings. The diagnostic includes the grid operator, module, rate and validity period. An all-day rate alone is not evidence of a backend error; if time-varying fees are expected, the API schedule may be incomplete.
 
@@ -216,7 +247,8 @@ replace `a_xxxxxxxx` with your lower-case account number and
 
 #### Electricity Price Sensor
 
-- **Entity ID**: `sensor.octopus_<account_number>_electricity_price`
+- **Entity ID**: Existing IDs are preserved; check the entity registry for the
+  ID assigned to a newly created sensor.
 - **Description**: Shows the current electricity price in €/kWh
 - **Statistics**: Measurement statistics in €/kWh. Home Assistant may prompt you to fix or clear old statistics after the update; existing historical statistics are not automatically deleted or corrected.
 - **Tariff support**:
@@ -299,7 +331,7 @@ Current and historical meters are discovered through OE's meter endpoint. Meter 
   - Shows only the currently active grid fee component in EUR/kWh, not the complete electricity price
   - Attributes include rate type, current interval, next change, validity, grid operator, the complete `rates` array, and standardized `module_3_rates`
   - `module_3_rates` provides stable `NT`, `ST`, and `HT` keys, each with `periods`. Each period stores its net EUR/cent rates and validity once, with applicable start/end `intervals` nested below. The original API `rates` array is retained.
-- **Combined electricity price entity**: `sensor.octopus_<account_number>_electricity_price_with_variable_grid_fee`
+- **Combined electricity price unique ID**: `octopus_<account_number>_electricity_price_with_variable_grid_fee`
   - Gross Octopus tariff price plus the active net grid-fee difference from the STANDARD baseline, converted using the VAT rate reported with the active tariff
   - `price_combinations` groups today's equal tariff and Module 3 prices, with applicable intervals nested below each combination. It includes numeric price values and fixed-eight-decimal `*_display` strings. The state retains eight decimal places; the existing numeric attributes remain available for templates and automations
   - Assumes the Octopus tariff price already includes the STANDARD net grid fee; the OE-reported module is informational and does not prove which billing module is applied. The entity is unavailable if the price/VAT or a unique STANDARD baseline is missing.
@@ -452,6 +484,10 @@ Per-device entity IDs use the stable Octopus device UUID. Display names remain h
 - `octopus_germany.export_smart_meter_csv`
 - `octopus_germany.export_cost_report`
 - `octopus_germany.submit_meter_readings`
+
+Actions require a loaded entry and select the matching account or device.
+With multiple entries, unknown or ambiguous devices are rejected; a raw
+device UUID remains usable with one loaded entry even if not in current data.
 
 See [Actions and Services](../../docs/ACTIONS_AND_SERVICES.md) for fields, response events, examples, and limitations. See [Electricity Cost Report](../../docs/COST_REPORT.md) for the cost model.
 

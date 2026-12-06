@@ -45,28 +45,22 @@ from custom_components.octopus_germany.grid_fee_schedule import (
 )
 from custom_components.octopus_germany.service_handlers import (
     _export_download_token_ttl,
-    async_register_services,
 )
+from custom_components.octopus_germany.services import async_setup_services
 
 DAY = date(2026, 5, 1)
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
 
 def test_download_lifetime_uses_the_exported_accounts_options() -> None:
-    registered_entry = Mock(options={CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS: 24})
     account_entry = Mock(options={CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS: 6})
     coordinator = Mock(config_entry=account_entry)
-    assert _export_download_token_ttl(coordinator, registered_entry) == timedelta(
-        hours=6
-    )
+    assert _export_download_token_ttl(coordinator) == timedelta(hours=6)
     account_entry.options = {}
-    assert _export_download_token_ttl(coordinator, registered_entry) == timedelta(
-        hours=24
-    )
+    assert _export_download_token_ttl(coordinator) == timedelta(hours=24)
     coordinator.config_entry = None
-    assert _export_download_token_ttl(coordinator, registered_entry) == timedelta(
-        hours=24
-    )
+    with pytest.raises(HomeAssistantError, match="no config entry"):
+        _export_download_token_ttl(coordinator)
 
 
 def test_action_descriptions_load_with_all_cost_fields() -> None:
@@ -822,8 +816,8 @@ def test_schedule_credit_and_date_fallbacks(
                 }
             }
         )
-        coordinator.config_entry = None
-        await async_register_services(hass, Mock(options={}), Mock(), Mock(), None)
+        coordinator.config_entry = Mock(options={})
+        async_setup_services(hass)
         handler = next(
             call.args[2]
             for call in hass.services.async_register.call_args_list
@@ -1059,13 +1053,7 @@ class ExportPackageServiceTest(unittest.TestCase):
             coordinator.config_entry = Mock(
                 options={CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS: 6}
             )
-            await async_register_services(
-                hass,
-                Mock(options={CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS: 24}),
-                Mock(),
-                Mock(),
-                None,
-            )
+            async_setup_services(hass)
             handler = next(
                 call.args[2]
                 for call in hass.services.async_register.call_args_list

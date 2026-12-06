@@ -5,21 +5,20 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
-from .const import DOMAIN
 from .statistics import RECONCILIATION_VERSION
 
 if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
+
+    from .runtime import OctopusConfigEntry
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: OctopusConfigEntry,
 ) -> dict[str, Any]:
     """Expose progress/checkpoints without credentials or account identifiers."""
-    importer = (
-        hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("statistics_reconciler")
-    )
+    importer = entry.runtime_data.statistics_reconciler
     if importer is None:
         return {"reconciliation": {"available": False}}
     task = importer.task

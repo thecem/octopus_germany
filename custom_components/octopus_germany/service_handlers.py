@@ -11,10 +11,10 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 from zoneinfo import ZoneInfo
 
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from xlsxwriter.exceptions import XlsxWriterException
@@ -42,7 +42,6 @@ from .cost_report_export import (
 from .file_exports import (
     async_notify_export_package_ready,
     async_notify_export_ready,
-    async_register_export_download_view,
     export_file_path,
 )
 from .grid_fee_schedule import (
@@ -57,11 +56,10 @@ from .tariff import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from homeassistant.config_entries import ConfigEntry
+    from collections.abc import Callable, Coroutine
 
     from .coordinator import OctopusDataCoordinator
+    from .octopus_germany import OctopusGermany
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -207,7 +205,7 @@ def _is_eam_2025_module3_prefill(rates: list[dict[str, Any]]) -> bool:
     return signature == _EAM_2025_MODULE3_RATE_SIGNATURE
 
 
-def _raise_validation_error(msg: str) -> None:
+def _raise_validation_error(msg: str) -> NoReturn:
     """Raise a service validation error with integration translation metadata."""
     raise ServiceValidationError(msg, translation_domain=DOMAIN)
 
@@ -259,16 +257,37 @@ def _resolve_account_context(
     account_number: str,
 ) -> tuple[Any, Any]:
     """Resolve coordinator and API client for a given account number."""
-    for data in hass.data.get(DOMAIN, {}).values():
-        coordinator = data.get("coordinator")
-        coordinator_data = coordinator.data if coordinator else None
-        if coordinator_data and account_number in coordinator_data:
-            client = data.get("api") or data.get("client")
-            if client:
-                return coordinator, client
-
+    matches = [
+        entry.runtime_data
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        if account_number in (entry.runtime_data.coordinator.data or {})
+    ]
+    if len(matches) == 1:
+        return matches[0].coordinator, matches[0].api
+    if matches:
+        _raise_validation_error(f"Account {account_number} belongs to multiple entries")
     _raise_validation_error(f"Account {account_number} not found or not loaded")
-    return None, None
+
+
+def _resolve_device_api(hass: HomeAssistant, device_id: str) -> OctopusGermany:
+    """Find the loaded API that owns a SmartFlex device."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    matches = [
+        entry
+        for entry in entries
+        if any(
+            device.get("id") == device_id
+            for account in (entry.runtime_data.coordinator.data or {}).values()
+            for device in account.get("devices", [])
+        )
+    ]
+    if len(matches) == 1:
+        return matches[0].runtime_data.api
+    if not matches and len(entries) == 1:
+        return entries[0].runtime_data.api
+    if matches:
+        _raise_validation_error("Device belongs to multiple loaded Octopus entries")
+    _raise_validation_error("Device not found in a loaded Octopus entry")
 
 
 def _normalize_target_time(value: str) -> str:
@@ -563,10 +582,11 @@ async def _resolve_contract_start_baselines(  # noqa: PLR0913
     return contract_baselines, details, schedule_period_rows, warnings
 
 
-def _export_download_token_ttl(
-    coordinator: OctopusDataCoordinator, entry: ConfigEntry
-) -> timedelta:
-    account_entry = coordinator.config_entry or entry
+def _export_download_token_ttl(coordinator: OctopusDataCoordinator) -> timedelta:
+    account_entry = coordinator.config_entry
+    if account_entry is None:
+        msg = "Account coordinator has no config entry"
+        raise HomeAssistantError(msg)
     return timedelta(
         hours=account_entry.options.get(
             CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS,
@@ -575,15 +595,10 @@ def _export_download_token_ttl(
     )
 
 
-async def async_register_services(
+def create_service_handlers(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    api: Any,
-    coordinator: OctopusDataCoordinator,
-    intelligent_coordinator_getter: Callable[[], OctopusDataCoordinator] | None,
-) -> None:
-    """Register integration services with unchanged behavior."""
-    await async_register_export_download_view(hass)
+) -> dict[str, Callable[[ServiceCall], Coroutine[Any, Any, dict[str, Any]]]]:
+    """Create service handlers that resolve their account when called."""
 
     async def handle_set_device_preferences(call: ServiceCall) -> dict[str, bool]:
         """Handle the set_device_preferences service call."""
@@ -618,6 +633,7 @@ async def async_register_services(
             normalized_target_time,
         )
 
+        api = _resolve_device_api(hass, device_id)
         try:
             success = await api.set_device_preferences(
                 device_id,
@@ -1043,7 +1059,7 @@ async def async_register_services(
                 hass,
                 output_path.name,
                 "Smart meter CSV export",
-                _export_download_token_ttl(account_coordinator, entry),
+                _export_download_token_ttl(account_coordinator),
             )
             result = {
                 "success": True,
@@ -1716,7 +1732,7 @@ async def async_register_services(
                 hass,
                 [workbook_path.name, measurement_path.name],
                 description,
-                _export_download_token_ttl(account_coordinator, entry),
+                _export_download_token_ttl(account_coordinator),
             )
             download_url = urls[workbook_path.name]
             package_files = [
@@ -1737,7 +1753,7 @@ async def async_register_services(
                 hass,
                 output_path.name,
                 description,
-                _export_download_token_ttl(account_coordinator, entry),
+                _export_download_token_ttl(account_coordinator),
             )
         result = {
             "success": True,
@@ -2039,6 +2055,7 @@ async def async_register_services(
             len(readings),
         )
 
+        _, api = _resolve_account_context(hass, account_number)
         try:
             result = await api.submit_meter_readings(
                 meter_type,
@@ -2066,38 +2083,10 @@ async def async_register_services(
         )
         return {"success": False}
 
-    _ = (entry, coordinator, intelligent_coordinator_getter)
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_SET_DEVICE_PREFERENCES,
-        handle_set_device_preferences,
-    )
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_GET_SMART_METER_READINGS,
-        handle_get_smart_meter_readings,
-        supports_response=SupportsResponse.ONLY,
-    )
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_EXPORT_SMART_METER_CSV,
-        handle_export_smart_meter_csv,
-        supports_response=SupportsResponse.ONLY,
-    )
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_EXPORT_COST_REPORT,
-        handle_export_cost_report,
-        supports_response=SupportsResponse.ONLY,
-    )
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_SUBMIT_METER_READINGS,
-        handle_submit_meter_readings,
-        supports_response=SupportsResponse.ONLY,
-    )
+    return {
+        SERVICE_SET_DEVICE_PREFERENCES: handle_set_device_preferences,
+        SERVICE_GET_SMART_METER_READINGS: handle_get_smart_meter_readings,
+        SERVICE_EXPORT_SMART_METER_CSV: handle_export_smart_meter_csv,
+        SERVICE_EXPORT_COST_REPORT: handle_export_cost_report,
+        SERVICE_SUBMIT_METER_READINGS: handle_submit_meter_readings,
+    }

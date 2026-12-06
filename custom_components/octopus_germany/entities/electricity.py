@@ -17,13 +17,13 @@ from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType
 from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.event import async_track_point_in_time
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util.dt import now as local_now
 
 from custom_components.octopus_germany.const import DOMAIN
 from custom_components.octopus_germany.data_processing import (
     get_electricity_meter_type,
 )
+from custom_components.octopus_germany.entity import OctopusEntity
 from custom_components.octopus_germany.tariff import (
     format_uk_rates,
     get_active_grid_fee,
@@ -398,7 +398,7 @@ def _price_combinations(
     return list(combinations.values())
 
 
-class OctopusSection14aModuleSensor(CoordinatorEntity, SensorEntity):
+class OctopusSection14aModuleSensor(OctopusEntity, SensorEntity):
     """Expose the section 14a module reported by the OE backend."""
 
     def __init__(
@@ -407,11 +407,11 @@ class OctopusSection14aModuleSensor(CoordinatorEntity, SensorEntity):
         """Initialize the module sensor."""
         super().__init__(coordinator)
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Section 14a Module"
+        self._attr_name = "Section 14a Module"
         self._attr_unique_id = f"octopus_{account_number}_14a_module"
         self._attr_icon = "mdi:transmission-tower"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        self._attr_has_entity_name = False
+        self._attr_has_entity_name = True
 
     def _data(self) -> dict[str, Any]:
         """Return the current normalized grid fee data."""
@@ -443,7 +443,7 @@ class OctopusSection14aModuleSensor(CoordinatorEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """Return whether OE supplied a module value."""
-        return bool(self._data().get("module"))
+        return self.coordinator.last_update_success and bool(self._data().get("module"))
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -451,7 +451,7 @@ class OctopusSection14aModuleSensor(CoordinatorEntity, SensorEntity):
         return _account_device_info(self._account_number)
 
 
-class OctopusVariableGridFeeSensor(CoordinatorEntity, SensorEntity):
+class OctopusVariableGridFeeSensor(OctopusEntity, SensorEntity):
     """Expose the currently active variable grid fee component."""
 
     def __init__(
@@ -460,13 +460,13 @@ class OctopusVariableGridFeeSensor(CoordinatorEntity, SensorEntity):
         """Initialize the variable grid fee sensor."""
         super().__init__(coordinator)
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Variable Grid Fee"
+        self._attr_name = "Variable Grid Fee"
         self._attr_unique_id = f"octopus_{account_number}_variable_grid_fee"
         self._attr_device_class = SensorDeviceClass.MONETARY
         self._attr_native_unit_of_measurement = "€/kWh"
         self._attr_icon = "mdi:transmission-tower-export"
         self._attr_suggested_display_precision = 4
-        self._attr_has_entity_name = False
+        self._attr_has_entity_name = True
         self._cancel_boundary_update = None
 
     def _data(self) -> dict[str, Any]:
@@ -510,7 +510,10 @@ class OctopusVariableGridFeeSensor(CoordinatorEntity, SensorEntity):
     @property
     def available(self) -> bool:
         """Return whether a grid fee is active."""
-        return get_active_grid_fee(self._data()) is not None
+        return (
+            self.coordinator.last_update_success
+            and get_active_grid_fee(self._data()) is not None
+        )
 
     async def async_added_to_hass(self) -> None:
         """Schedule the first local tariff-boundary update."""
@@ -555,7 +558,7 @@ class OctopusVariableGridFeeSensor(CoordinatorEntity, SensorEntity):
         return _account_device_info(self._account_number)
 
 
-class OctopusCombinedElectricityPriceSensor(CoordinatorEntity, SensorEntity):
+class OctopusCombinedElectricityPriceSensor(OctopusEntity, SensorEntity):
     """Expose gross tariff price adjusted by the active variable grid fee."""
 
     _unrecorded_attributes = frozenset({"price_combinations"})
@@ -566,9 +569,7 @@ class OctopusCombinedElectricityPriceSensor(CoordinatorEntity, SensorEntity):
         """Initialize the combined electricity price sensor."""
         super().__init__(coordinator)
         self._account_number = account_number
-        self._attr_name = (
-            f"Octopus {account_number} Electricity Price with Variable Grid Fee"
-        )
+        self._attr_name = "Electricity Price with Variable Grid Fee"
         self._attr_unique_id = (
             f"octopus_{account_number}_electricity_price_with_variable_grid_fee"
         )
@@ -576,7 +577,7 @@ class OctopusCombinedElectricityPriceSensor(CoordinatorEntity, SensorEntity):
         self._attr_native_unit_of_measurement = "€/kWh"
         self._attr_state_class = SensorStateClass.TOTAL
         self._attr_suggested_display_precision = 8
-        self._attr_has_entity_name = False
+        self._attr_has_entity_name = True
         self._cancel_boundary_update = None
 
     def _account_data(self) -> dict[str, Any]:
@@ -727,7 +728,7 @@ class OctopusCombinedElectricityPriceSensor(CoordinatorEntity, SensorEntity):
         )
 
 
-class OctopusElectricityPriceSensor(CoordinatorEntity, SensorEntity):
+class OctopusElectricityPriceSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany electricity price."""
 
     _unrecorded_attributes = frozenset({"rates", "unit_rate_forecast"})
@@ -739,11 +740,11 @@ class OctopusElectricityPriceSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Electricity Price"
+        self._attr_name = "Electricity Price"
         self._attr_unique_id = f"octopus_{account_number}_electricity_price"
         self._attr_native_unit_of_measurement = "€/kWh"
         self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_has_entity_name = False
+        self._attr_has_entity_name = True
         self._attributes = {}
         self._cancel_price_update = None
 

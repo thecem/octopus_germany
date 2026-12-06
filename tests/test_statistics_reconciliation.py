@@ -471,8 +471,10 @@ class ImporterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.async_on_unload.call_count, 2)
 
     async def test_diagnostics_exclude_credentials_and_raw_readings(self):
-        self.hass.data = {s.DOMAIN: {"entry": {"statistics_reconciler": self.importer}}}
-        entry = types.SimpleNamespace(entry_id="entry")
+        entry = types.SimpleNamespace(
+            entry_id="entry",
+            runtime_data=types.SimpleNamespace(statistics_reconciler=self.importer),
+        )
         await self.importer.async_run(NOW)
         result = await diagnostics.async_get_config_entry_diagnostics(self.hass, entry)
         self.assertEqual(result["reconciliation"]["status"]["phase"], "complete")

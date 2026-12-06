@@ -10,9 +10,9 @@ from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfPower
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType
 from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from custom_components.octopus_germany.const import DOMAIN
+from custom_components.octopus_germany.entity import OctopusEntity
 
 if TYPE_CHECKING:
     from custom_components.octopus_germany.coordinator import OctopusDataCoordinator
@@ -64,7 +64,7 @@ def _get_device_specific_device_info(
     )
 
 
-class OctopusDeviceStatusSensor(CoordinatorEntity, SensorEntity):
+class OctopusDeviceStatusSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany device status."""
 
     def __init__(
@@ -93,9 +93,8 @@ class OctopusDeviceStatusSensor(CoordinatorEntity, SensorEntity):
                     break
         if not device_name:
             device_name = f"Device_{device_id}"
-        self._attr_name = f"Octopus {account_number} {device_name} Status"
+        self._attr_name = "Status"
         self._attr_unique_id = f"octopus_{account_number}_{device_id}_status"
-        self._attr_has_entity_name = False
         self._attributes = {}
 
         # Initialize attributes right after creation
@@ -203,7 +202,7 @@ class OctopusDeviceStatusSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusVehicleDataSensor(CoordinatorEntity, SensorEntity):
+class OctopusVehicleDataSensor(OctopusEntity, SensorEntity):
     """Base sensor for per-vehicle metrics."""
 
     _metric_name = "Metric"
@@ -224,13 +223,10 @@ class OctopusVehicleDataSensor(CoordinatorEntity, SensorEntity):
         self._account_number = account_number
         self._device_id = device_id
         self._device_name = self._resolve_device_name()
-        self._attr_name = (
-            f"Octopus {account_number} {self._device_name} {self._metric_name}"
-        )
+        self._attr_name = self._metric_name
         self._attr_unique_id = (
             f"octopus_{account_number}_{device_id}_{self._metric_unique_id}"
         )
-        self._attr_has_entity_name = False
         self._attr_icon = self._metric_icon
         self._attr_device_class = self._metric_device_class
         self._attr_native_unit_of_measurement = self._metric_unit

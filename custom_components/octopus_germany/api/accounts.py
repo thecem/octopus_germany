@@ -32,6 +32,10 @@ from .queries import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class AccountDiscoveryError(Exception):
+    """The account discovery response was unsuccessful or invalid."""
+
+
 class AccountApiMixin:
     """Mixin that provides account/capability and orchestration API calls."""
 
@@ -116,39 +120,39 @@ class AccountApiMixin:
                     )
 
     # Consolidated query to get both accounts list and initial data in one API call
-    async def fetch_accounts_with_initial_data(self) -> list[dict[str, Any]] | None:
+    async def fetch_accounts_with_initial_data(self) -> list[dict[str, Any]]:
         """Fetch accounts and initial data in a single API call."""
-        await self.ensure_token()
+        if not await self.ensure_token():
+            msg = "Unable to authenticate for account discovery"
+            raise AccountDiscoveryError(msg)
 
         client = self._get_graphql_client()
 
-        try:
-            response = await client.execute_async(query=ACCOUNT_DISCOVERY_QUERY)
-            _LOGGER.debug("Fetch accounts with initial data response: %s", response)
+        response = await client.execute_async(query=ACCOUNT_DISCOVERY_QUERY)
+        _LOGGER.debug("Fetch accounts with initial data response: %s", response)
+        data = response.get("data") if isinstance(response, dict) else None
+        viewer = data.get("viewer") if isinstance(data, dict) else None
+        accounts = viewer.get("accounts") if isinstance(viewer, dict) else None
+        if isinstance(accounts, list) and accounts:
+            return accounts
 
-            viewer = (response.get("data") or {}).get("viewer")
-            accounts = viewer.get("accounts") if viewer else None
-            if accounts:
-                return accounts
-
-            if not accounts:
-                _LOGGER.warning(
-                    "Account discovery with status failed; retrying compatible query"
-                )
-                response = await client.execute_async(
-                    query=ACCOUNT_DISCOVERY_QUERY_LEGACY
-                )
-                viewer = (response.get("data") or {}).get("viewer")
-                accounts = viewer.get("accounts") if viewer else None
-
-            if accounts:
-                return accounts
-
-            _LOGGER.error("No accounts found")
-            return None
-        except Exception:
-            _LOGGER.exception("Error fetching accounts with initial data")
-            return None
+        _LOGGER.warning(
+            "Account discovery with status failed; retrying compatible query"
+        )
+        response = await client.execute_async(query=ACCOUNT_DISCOVERY_QUERY_LEGACY)
+        data = response.get("data") if isinstance(response, dict) else None
+        viewer = data.get("viewer") if isinstance(data, dict) else None
+        accounts = viewer.get("accounts") if isinstance(viewer, dict) else None
+        if isinstance(accounts, list) and accounts:
+            return accounts
+        if (
+            not isinstance(response, dict)
+            or response.get("errors")
+            or not isinstance(accounts, list)
+        ):
+            msg = "Account discovery returned an invalid or unsuccessful response"
+            raise AccountDiscoveryError(msg)
+        return accounts
 
     # Legacy methods maintained for backward compatibility
     async def accounts(self) -> list[str]:
@@ -161,7 +165,7 @@ class AccountApiMixin:
 
         return [account["number"] for account in accounts]
 
-    async def fetch_accounts(self) -> list[dict[str, Any]] | None:
+    async def fetch_accounts(self) -> list[dict[str, Any]]:
         """Fetch accounts data."""
         return await self.fetch_accounts_with_initial_data()
 

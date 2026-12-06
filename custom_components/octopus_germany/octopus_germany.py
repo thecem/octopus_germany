@@ -12,12 +12,13 @@ import json
 import logging
 import time as time_module
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from aiohttp import ClientError
 from python_graphql_client import GraphqlClient
 
 from .api.accounts import AccountApiMixin
-from .api.auth import _TOKEN_MANAGERS, TokenManager
+from .api.auth import TokenManager
 from .api.devices import DeviceApiMixin
 from .api.grid_fees import GridFeeApiMixin
 from .api.meters import MeterApiMixin
@@ -67,7 +68,7 @@ if TYPE_CHECKING:
 class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiMixin):
     """API client wrapper combining account, device, and meter mixins."""
 
-    def __init__(self, email: str, password: str) -> None:
+    def __init__(self, email: str, password: str, *, temporary: bool = False) -> None:
         """
         Initialize the OctopusGermany API client.
 
@@ -79,26 +80,21 @@ class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiM
         self._email = email
         self._password = password
 
-        # Use shared token manager for this email to prevent redundant login attempts
-        if email not in _TOKEN_MANAGERS:
-            _TOKEN_MANAGERS[email] = TokenManager()
-            _LOGGER.debug("Created new TokenManager for %s", email)
-        else:
-            _LOGGER.debug("Reusing existing TokenManager for %s", email)
+        self._token_manager = TokenManager()
 
-        self._token_manager = _TOKEN_MANAGERS[email]
+        self.last_login_error: Literal["cannot_connect", "login_failed"] | None = None
         self._capabilities_by_account: dict[str, TariffCapabilities] = {}
         self._smart_meter_retry_until: datetime | None = None
         self._15min_retry_until: datetime | None = None
         self._variable_grid_fees_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
 
-        # Set up the token manager refresh callback
-        self._token_manager.set_refresh_callback(self.login)
-
-        # Start the auto-refresh task immediately
-        self._auto_refresh_start_task = asyncio.create_task(
+        if not temporary:
+            self._token_manager.set_refresh_callback(self.login)
             self._token_manager.start_auto_refresh()
-        )
+
+    async def async_shutdown(self) -> None:
+        """Stop this client's background token refresh."""
+        await self._token_manager.stop_auto_refresh()
 
     @property
     def _token(self) -> str | None:
@@ -139,6 +135,7 @@ class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiM
         """Login and obtain a new token."""
         # Use a lock to prevent multiple concurrent login attempts
         async with self._token_manager._refresh_lock:
+            self.last_login_error = None
             # Check if token is still valid after waiting for the lock
             if self._token_manager.is_valid:
                 _LOGGER.debug("Token still valid after lock, skipping login")
@@ -166,6 +163,7 @@ class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiM
             attempt = 0
             delay = 1  # Start with 1 second delay
             max_delay = 30  # Cap the delay at 30 seconds
+            transport_failure_only = True
 
             while attempt < retries:
                 attempt += 1
@@ -174,6 +172,7 @@ class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiM
                     response = await client.execute_async(
                         query=query, variables=variables
                     )
+                    transport_failure_only = False
 
                     # Log token response when LOG_TOKEN_RESPONSES is enabled
                     if LOG_TOKEN_RESPONSES:
@@ -269,7 +268,15 @@ class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiM
                     await asyncio.sleep(delay)
                     delay = min(delay * 2, max_delay)
 
+                except (ClientError, TimeoutError) as err:
+                    _LOGGER.warning(
+                        "Login connection failed on attempt %s: %s", attempt, err
+                    )
+                    if attempt < retries:
+                        await asyncio.sleep(delay)
+                        delay = min(delay * 2, max_delay)
                 except Exception:
+                    transport_failure_only = False
                     _LOGGER.exception("Error during login attempt %s", attempt)
                     # If this is our last attempt, don't sleep
                     if attempt < retries:
@@ -281,6 +288,9 @@ class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiM
             if old_token:
                 self._token_manager._token = old_token
                 _LOGGER.debug("Restored previous token after failed login attempts")
+            self.last_login_error = (
+                "cannot_connect" if transport_failure_only else "login_failed"
+            )
             return False
 
     async def ensure_token(self) -> bool:

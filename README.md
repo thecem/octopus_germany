@@ -70,6 +70,13 @@ Sign up through my referral link and receive **150 €** as a bill credit. Eligi
 - **Gas contract tracking** with expiry countdown
 - **[octopus-energy-rates-card](https://github.com/lozzd/octopus-energy-rates-card) compatibility** for dynamic tariff visualization
 
+If a base-data poll fails for every account in an integration entry,
+coordinator-backed entities become unavailable until a successful poll.
+Home Assistant retries setup if the first poll fails.
+It also retries after a failed login. During credential validation, network
+errors are reported separately; other login failures do not assert that the
+password is wrong. Validation uses a separate token from the running entry.
+
 Electricity meter labels use API metadata requested from both account and per-meter queries: `hasSmartMeterGateway: true` identifies an iMSys (an mME connected to an SMGW), even when `meterType` is `MME`. Otherwise the reported `meterType` is used, or `Unknown` if absent. `shouldReceiveSmartMeterData` describes data availability expectations, not the physical meter type. Historical meters and their readings remain available.
 
 ## API Support
@@ -130,6 +137,15 @@ GitHub rate-limit notices or failed refreshes.
 2. Restart Home Assistant
 3. Add the integration via the UI under **Settings** > **Devices & Services** > **Add Integration**
 
+### Removing the integration
+
+Remove the Octopus Germany integration under **Settings** > **Devices & Services**.
+To uninstall its code as well, remove it from Marketplace (or delete the manually
+installed `custom_components/octopus_germany` directory) and restart Home Assistant.
+Exported files under `/config/octopus_germany/exports` are not removed by the
+integration; delete them manually only if no longer needed. Check Home Assistant's
+statistics tools before deciding whether to remove historical statistics.
+
 ## Configuration
 
 The integration is configured via the Home Assistant UI:
@@ -138,6 +154,21 @@ The integration is configured via the Home Assistant UI:
 2. Click **+ ADD INTEGRATION** and search for "Octopus Germany"
 3. Enter your Octopus Energy Germany email and password
 4. The integration will automatically fetch your account number and set up the entities
+
+Each entry must use a distinct email address. When credentials change, the
+original email remains reserved as the entry's existing unique ID; neither
+entity IDs nor unique IDs are renamed by this check.
+
+If all discovered accounts have an inactive status, credential validation
+shows an error. Home Assistant retries setup when no active account is
+available, or no account is found and no saved account number is available.
+Responses without a status remain supported.
+
+Integration entities now use names relative to their associated Home Assistant
+device. Displayed names may change after updating; existing entity IDs, unique
+IDs, and custom entity settings are retained. New entities may receive
+different default entity IDs. Check the entity registry before using an ID in
+automations or templates.
 
 ### Polling
 
@@ -190,6 +221,11 @@ To keep this start page compact, detailed documentation is split across focused 
   - [Daily upload automation example](docs/UPLOAD_DAILY_METER_READING_AUTOMATION.md)
 - `octopus_germany.refresh_intelligent_data`
   - Refresh Intelligent device and dispatch data on demand
+
+Actions require a loaded integration entry. Account-based actions select the
+matching account; device preferences select the matching device. With multiple
+entries, an unknown or ambiguous device is rejected. A raw device UUID can
+still be used with a single loaded entry, even if it is not in current data.
 
 Per-device entity IDs use the stable Octopus device UUID. Display names remain human-readable, so devices with identical names remain independently controllable.
 

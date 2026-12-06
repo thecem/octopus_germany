@@ -16,13 +16,13 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfEnergy
 from homeassistant.helpers.device_registry import DeviceEntryType
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util.dt import as_utc
 
 from custom_components.octopus_germany.const import DOMAIN
 from custom_components.octopus_germany.data_processing import (
     get_electricity_meter_type,
 )
+from custom_components.octopus_germany.entity import OctopusEntity
 
 if TYPE_CHECKING:
     from custom_components.octopus_germany.coordinator import OctopusDataCoordinator
@@ -42,7 +42,7 @@ def _get_account_device_info(account_number: str) -> DeviceInfo:
 
 
 class OctopusElectricitySmartMeterReadingsSensor(
-    CoordinatorEntity, SensorEntity, RestoreEntity
+    OctopusEntity, SensorEntity, RestoreEntity
 ):
     """Sensor for previous-day accumulative electricity smart meter consumption."""
 
@@ -55,9 +55,7 @@ class OctopusElectricitySmartMeterReadingsSensor(
 
         # Use fallback values during initialization.
         # Values are refreshed once coordinator data is available.
-        self._attr_name = (
-            f"Previous Accumulative Consumption Electricity ({account_number})"
-        )
+        self._attr_name = "Previous Accumulative Electricity Consumption"
         self._attr_unique_id = (
             f"octopus_germany_electricity_{account_number}_"
             "previous_accumulative_consumption"
@@ -93,11 +91,8 @@ class OctopusElectricitySmartMeterReadingsSensor(
         meter_info = self._get_meter_info()
         if meter_info and meter_info.get("number"):
             meter_number = meter_info["number"]
-            return (
-                "Previous Accumulative Consumption Electricity "
-                f"({meter_number}/{self._account_number})"
-            )
-        return f"Previous Accumulative Consumption Electricity ({self._account_number})"
+            return f"Previous Accumulative Electricity Consumption ({meter_number})"
+        return "Previous Accumulative Electricity Consumption"
 
     @property
     def entity_registry_enabled_default(self) -> bool:
@@ -266,7 +261,7 @@ class OctopusElectricitySmartMeterReadingsSensor(
         return _get_account_device_info(self._account_number)
 
 
-class OctopusSmartChargingSessionsSensor(CoordinatorEntity, SensorEntity):
+class OctopusSmartChargingSessionsSensor(OctopusEntity, SensorEntity):
     """Sensor exposing historical smart charging sessions for one device."""
 
     def _get_sessions(self) -> list[dict[str, Any]]:
@@ -363,15 +358,12 @@ class OctopusSmartChargingSessionsSensor(CoordinatorEntity, SensorEntity):
         self._account_number = account_number
         self._device_name = device_name
         self._device_id = device_id
-        self._attr_name = (
-            f"Octopus {account_number} {device_name} Smart Charging Sessions"
-        )
+        self._attr_name = f"{device_name} Smart Charging Sessions"
         self._attr_unique_id = (
             f"octopus_{account_number}_{device_id}_smart_charging_sessions"
         )
         self._attr_icon = "mdi:ev-station"
         self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_has_entity_name = False
 
         # Keep the initial argument for compatibility.
         # Live session data comes from the coordinator.

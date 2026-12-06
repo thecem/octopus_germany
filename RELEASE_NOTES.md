@@ -1,5 +1,50 @@
 # Release Notes
 
+## Version 0.0.208 (2026-12-06)
+
+### Compatibility
+
+- Integration entities now use names relative to their associated Home
+  Assistant device. Displayed names may change and newly created entities may
+  receive different default entity IDs. Existing entity IDs, unique IDs and
+  custom entity settings remain unchanged.
+
+### Fixes
+
+- Stop the Intelligent Dispatching sensor's timer and unsubscribe its
+  coordinator listener when the entity is removed or the integration unloads.
+  The sensor continues to update every 30 seconds and on coordinator updates.
+- Document integration removal and the handling of exported files and statistics.
+- Scope account clients, coordinators and import diagnostics to the
+  corresponding Home Assistant config entry while preserving account selection.
+- Scope token refresh to each integration entry and stop it on unload or
+  unsuccessful setup.
+- Pin the GraphQL client dependency to the tested version 0.4.3.
+- Run the test suite and enforce 100% config-flow coverage in GitHub Actions.
+- Register actions independently of individual accounts and route meter
+  submissions and device preferences to the matching account client.
+  Actions now report an error when the account or device cannot be resolved
+  unambiguously, or when no integration entry is loaded.
+- Retry setup when the initial base-data poll fails for every account. After
+  setup, a failed base poll marks coordinator-backed entities unavailable
+  until the next successful poll instead of presenting stale data as current.
+- Mark the grid-fee module and rate sensors unavailable after a failed base
+  poll, and restore their availability after a successful refresh.
+- Retry setup after a failed login rather than permanently failing the entry.
+- Show an error when configuration finds no active account. Home Assistant
+  retries setup if no usable account is currently available. Responses
+  without account status remain supported.
+- Validate credentials using an isolated token rather than reusing or
+  replacing the running account's token. Report connection failures
+  separately from ambiguous login errors and account-discovery failures.
+- Improve setup, reconfiguration and options forms with contextual field
+  descriptions and masked password input.
+- Prevent duplicate entries for an email already used by another integration
+  entry, including after credentials change. Existing unique IDs remain
+  unchanged. Reject ambiguous reconfiguration requests without an entry ID.
+- Include GitHub Sponsors alongside Ko-fi in every GitHub release and match
+  release-note versions exactly when building the release body.
+
 ## Version 0.0.207 (2026-12-06)
 
 ### Fixes

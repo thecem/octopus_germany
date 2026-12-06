@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
@@ -84,7 +84,7 @@ def account_has_electricity(account: Mapping[str, Any]) -> bool:
 
 
 def filter_active_accounts(
-    accounts: list[Mapping[str, Any]],
+    accounts: Sequence[Mapping[str, Any]],
 ) -> list[Mapping[str, Any]]:
     """Exclude accounts that are no longer active for polling."""
     return [

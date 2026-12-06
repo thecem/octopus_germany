@@ -5,6 +5,14 @@ Repository-wide instructions for coding agents working in this project.
 ## Scope
 These rules apply to the whole repository.
 
+## Home Assistant Quality
+1. Work towards at least the Home Assistant Integration Quality Scale Bronze
+   criteria, while following applicable integration and project requirements.
+2. Preserve existing entity unique IDs, entity IDs, and user customizations
+   wherever possible. Test migrations and document unavoidable breaking
+   changes prominently in the release notes.
+3. Do not claim an official quality tier without Home Assistant's review.
+
 ## Release And Versioning Expectations
 1. Any user-visible feature, behavior change, or removal must include a manifest version bump in `custom_components/octopus_germany/manifest.json`.
 2. Keep `RELEASE_NOTES.md` in sync with the manifest version.
@@ -23,6 +31,7 @@ These rules apply to the whole repository.
    - build release body from the matching `RELEASE_NOTES.md` section
    - append auto-generated notes as supplemental information
 3. Keep YAML-safe shell blocks in workflow scripts (avoid indentation-sensitive heredoc mistakes).
+4. Include the GitHub Sponsors and Ko-fi support links in every release body.
 
 ## Current Product Decisions (Important)
 1. Keep EV sensors:

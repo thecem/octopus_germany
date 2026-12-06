@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
     from homeassistant.core import HomeAssistant
 
+    from .runtime import OctopusConfigEntry
+
 
 def normalize_update_interval(value: object, default: int) -> int:
     """Return a polling interval constrained to the supported range."""
@@ -32,6 +34,7 @@ class OctopusDataCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self,
         hass: HomeAssistant,
         logger: Logger,
+        config_entry: OctopusConfigEntry,
         name: str,
         update_method: Callable[[], Awaitable[CoordinatorData]],
         update_interval_minutes: int,
@@ -40,6 +43,7 @@ class OctopusDataCoordinator(DataUpdateCoordinator[CoordinatorData]):
         super().__init__(
             hass,
             logger,
+            config_entry=config_entry,
             name=name,
             update_method=update_method,
             update_interval=timedelta(minutes=update_interval_minutes),

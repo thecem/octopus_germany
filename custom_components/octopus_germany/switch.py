@@ -1,5 +1,7 @@
 """Switch platform for Octopus Germany."""
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
@@ -8,9 +10,9 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .entity import OctopusEntity
 from .models import AccountData, has_intelligent_capability
 from .sensor import get_account_device_info
 
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import OctopusDataCoordinator
+    from .runtime import OctopusConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 _SWITCH_PENDING_TIMEOUT_MINUTES = 5
@@ -38,17 +41,17 @@ def _get_intelligent_devices(account_data: AccountData) -> list[dict[str, Any]]:
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    hass: HomeAssistant,  # noqa: ARG001
+    config_entry: OctopusConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the Octopus switch from config entry."""
     _LOGGER.debug("Setting up switch platform at %s", _now_utc().strftime("%H:%M:%S"))
 
-    data = hass.data[DOMAIN][config_entry.entry_id]
-    api = data["api"]
-    account_number = data["account_number"]
-    coordinator: OctopusDataCoordinator = data["coordinator"]
+    data = config_entry.runtime_data
+    api = data.api
+    account_number = data.account_number
+    coordinator: OctopusDataCoordinator = data.coordinator
 
     # Check for valid data in coordinator
     if not coordinator.data:
@@ -102,14 +105,14 @@ async def async_setup_entry(
         _LOGGER.info("No valid devices to create switches for any account")
 
     # Setup boost charge switches (always enabled)
-    await _setup_boost_charge_switches(
-        hass, config_entry, async_add_entities, api, account_number
-    )
+    if account_number is not None:
+        await _setup_boost_charge_switches(
+            config_entry, async_add_entities, api, account_number
+        )
 
 
 async def _setup_boost_charge_switches(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: OctopusConfigEntry,
     async_add_entities: AddEntitiesCallback,
     client: Any,
     account_number: str,
@@ -118,14 +121,13 @@ async def _setup_boost_charge_switches(
     try:
         # Use the existing main coordinator instead of creating a separate one
         # This avoids token management issues
-        data = hass.data[DOMAIN][entry.entry_id]
-        coordinator: OctopusDataCoordinator = data["coordinator"]
+        coordinator: OctopusDataCoordinator = entry.runtime_data.coordinator
 
         # Get current data from main coordinator
         account_data = (
-            coordinator.data.get(account_number, {}) if coordinator.data else {}
+            coordinator.data.get(account_number) if coordinator.data else None
         )
-        devices = _get_intelligent_devices(account_data)
+        devices = _get_intelligent_devices(account_data) if account_data else []
 
         # Create switches for each electric vehicle/charge point
         switches = []
@@ -165,7 +167,7 @@ async def _setup_boost_charge_switches(
         _LOGGER.exception("Failed to set up boost charge switches")
 
 
-class OctopusSwitch(CoordinatorEntity, SwitchEntity):
+class OctopusSwitch(OctopusEntity, SwitchEntity):
     """Representation of an Octopus Switch entity."""
 
     def __init__(
@@ -191,9 +193,7 @@ class OctopusSwitch(CoordinatorEntity, SwitchEntity):
         self._pending_state = None
         self._pending_until = None
 
-        self._attr_name = (
-            f"Octopus {self._account_number} {self._device_name} Smart Control"
-        )
+        self._attr_name = f"{self._device_name} Smart Control"
         self._attr_unique_id = (
             f"octopus_{self._account_number}_{self._device_id}_smart_control"
         )
@@ -412,7 +412,7 @@ class OctopusSwitch(CoordinatorEntity, SwitchEntity):
         return get_account_device_info(self._account_number)
 
 
-class BoostChargeSwitch(CoordinatorEntity, SwitchEntity):
+class BoostChargeSwitch(OctopusEntity, SwitchEntity):
     """Switch to control boost charging for a specific device."""
 
     def __init__(
@@ -431,7 +431,7 @@ class BoostChargeSwitch(CoordinatorEntity, SwitchEntity):
         self.device_name = device_name
         self.account_number = account_number
         self._attr_unique_id = f"{DOMAIN}_{account_number}_{device_id}_boost_charge"
-        self._attr_name = f"Octopus {account_number} {device_name} Boost Charge"
+        self._attr_name = f"{device_name} Boost Charge"
         self._attr_icon = "mdi:lightning-bolt"
 
     def _get_device_data(self) -> dict[str, Any]:

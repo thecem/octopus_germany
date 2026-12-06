@@ -6,8 +6,12 @@
       "reconfigure_successful": "Neukonfiguration erfolgreich"
     },
     "error": {
+      "already_configured": "Diese E-Mail-Adresse ist bereits einem anderen Octopus-Germany-Eintrag zugeordnet.",
+      "cannot_connect": "Verbindung zu Octopus Energy fehlgeschlagen.",
+      "login_failed": "Anmeldung fehlgeschlagen. Pr\u00fcfe deine Zugangsdaten und versuche es sp\u00e4ter erneut.",
       "invalid_auth": "E-Mail oder Passwort sind ung\u00fcltig.",
       "no_accounts": "Keine Konten f\u00fcr diesen Benutzer gefunden",
+      "no_active_accounts": "Keine aktiven Konten gefunden. Pr\u00fcfe den Status deines Octopus-Energy-Kontos.",
       "unknown": "Ein unerwarteter Fehler ist aufgetreten"
     },
     "step": {
@@ -17,6 +21,10 @@
         "data": {
           "email": "E-Mail",
           "password": "Passwort"
+        },
+        "data_description": {
+          "email": "E-Mail-Adresse f\u00fcr die Anmeldung bei Octopus Energy Germany.",
+          "password": "Passwort f\u00fcr dein Octopus-Energy-Germany-Konto."
         }
       },
       "reconfigure": {
@@ -25,6 +33,10 @@
         "data": {
           "email": "E-Mail",
           "password": "Passwort"
+        },
+        "data_description": {
+          "email": "E-Mail-Adresse f\u00fcr die Anmeldung bei Octopus Energy Germany.",
+          "password": "Passwort f\u00fcr dein Octopus-Energy-Germany-Konto."
         }
       }
     }
@@ -55,7 +67,13 @@
   },
   "options": {
     "error": {
-      "invalid_auth": "E-Mail oder Passwort sind ung\u00fcltig."
+      "already_configured": "Diese E-Mail-Adresse ist bereits einem anderen Octopus-Germany-Eintrag zugeordnet.",
+      "invalid_auth": "E-Mail oder Passwort sind ung\u00fcltig.",
+      "cannot_connect": "Verbindung zu Octopus Energy fehlgeschlagen.",
+      "login_failed": "Anmeldung fehlgeschlagen. Pr\u00fcfe deine Zugangsdaten und versuche es sp\u00e4ter erneut.",
+      "no_accounts": "Keine Konten f\u00fcr diesen Benutzer gefunden",
+      "no_active_accounts": "Keine aktiven Konten gefunden. Pr\u00fcfe den Status deines Octopus-Energy-Kontos.",
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten"
     },
     "step": {
       "init": {
@@ -66,6 +84,13 @@
           "update_interval": "Abfrageintervall (Minuten)",
           "intelligent_update_interval": "Intelligentes Abfrageintervall (Minuten)",
           "export_download_link_validity_hours": "Gueltigkeit des Export-Downloadlinks (Stunden)"
+        },
+        "data_description": {
+          "email": "E-Mail-Adresse f\u00fcr die Anmeldung bei Octopus Energy Germany.",
+          "password": "Gib dein Kontopasswort ein, um die Einstellungen zu pr\u00fcfen.",
+          "update_interval": "Abfrageintervall f\u00fcr Kontodaten: 1 bis 60 Minuten, Standard 30.",
+          "intelligent_update_interval": "Abfrageintervall f\u00fcr Intelligent-Ger\u00e4tedaten: 1 bis 60 Minuten, Standard 3.",
+          "export_download_link_validity_hours": "G\u00fcltigkeit neu erstellter Downloadlinks: 1 bis 168 Stunden, Standard 24. Bestehende Links behalten ihre Ablaufzeit."
         }
       }
     }

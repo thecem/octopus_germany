@@ -14,9 +14,9 @@ from homeassistant.components.sensor import (
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType
 from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from custom_components.octopus_germany.const import DOMAIN
+from custom_components.octopus_germany.entity import OctopusEntity
 from custom_components.octopus_germany.tariff import is_product_current
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ def _get_account_device_info(account_number: str) -> DeviceInfo:
     )
 
 
-class OctopusGasBalanceSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasBalanceSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas balance."""
 
     def __init__(
@@ -46,12 +46,11 @@ class OctopusGasBalanceSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Balance"
+        self._attr_name = "Gas Balance"
         self._attr_unique_id = f"octopus_{account_number}_gas_balance"
         self._attr_device_class = SensorDeviceClass.MONETARY
         self._attr_native_unit_of_measurement = "€"
         self._attr_state_class = SensorStateClass.TOTAL
-        self._attr_has_entity_name = False
 
     @property
     def native_value(self) -> float:
@@ -82,7 +81,7 @@ class OctopusGasBalanceSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasTariffSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasTariffSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas tariff."""
 
     def __init__(
@@ -92,9 +91,8 @@ class OctopusGasTariffSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Tariff"
+        self._attr_name = "Gas Tariff"
         self._attr_unique_id = f"octopus_{account_number}_gas_tariff"
-        self._attr_has_entity_name = False
         self._attributes = {}
 
         # Initialize attributes right after creation
@@ -258,7 +256,7 @@ class OctopusGasTariffSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasMaloSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasMaloSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas MALO number."""
 
     def __init__(
@@ -268,9 +266,8 @@ class OctopusGasMaloSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas MALO Number"
+        self._attr_name = "Gas MALO Number"
         self._attr_unique_id = f"octopus_{account_number}_gas_malo_number"
-        self._attr_has_entity_name = False
         self._attr_entity_registry_enabled_default = False
 
     @property
@@ -304,7 +301,7 @@ class OctopusGasMaloSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasMeloSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasMeloSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas MELO number."""
 
     def __init__(
@@ -314,9 +311,8 @@ class OctopusGasMeloSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas MELO Number"
+        self._attr_name = "Gas MELO Number"
         self._attr_unique_id = f"octopus_{account_number}_gas_melo_number"
-        self._attr_has_entity_name = False
         self._attr_entity_registry_enabled_default = False
 
     @property
@@ -350,7 +346,7 @@ class OctopusGasMeloSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasMeterSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasMeterSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas meter information."""
 
     def __init__(
@@ -360,9 +356,8 @@ class OctopusGasMeterSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Meter"
+        self._attr_name = "Gas Meter"
         self._attr_unique_id = f"octopus_{account_number}_gas_meter"
-        self._attr_has_entity_name = False
         self._attributes = {}
 
         # Initialize attributes right after creation
@@ -449,7 +444,7 @@ class OctopusGasMeterSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasLatestReadingSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasLatestReadingSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany latest gas meter reading."""
 
     def __init__(
@@ -459,10 +454,9 @@ class OctopusGasLatestReadingSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Latest Reading"
+        self._attr_name = "Gas Latest Reading"
         self._attr_unique_id = f"octopus_{account_number}_gas_latest_reading"
         self._attr_device_class = SensorDeviceClass.GAS
-        self._attr_has_entity_name = False
         self._attributes = {}
 
         # Initialize attributes right after creation
@@ -584,7 +578,7 @@ class OctopusGasLatestReadingSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasPriceSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasPriceSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas price."""
 
     def __init__(
@@ -594,12 +588,11 @@ class OctopusGasPriceSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Price"
+        self._attr_name = "Gas Price"
         self._attr_unique_id = f"octopus_{account_number}_gas_price"
         self._attr_device_class = SensorDeviceClass.MONETARY
         self._attr_native_unit_of_measurement = "€/kWh"
         self._attr_state_class = SensorStateClass.TOTAL
-        self._attr_has_entity_name = False
 
     @property
     def native_value(self) -> float:
@@ -631,7 +624,7 @@ class OctopusGasPriceSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasSmartReadingSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasSmartReadingSensor(OctopusEntity, SensorEntity):
     """Binary sensor for Octopus Germany gas meter smart reading capability."""
 
     def __init__(
@@ -641,9 +634,8 @@ class OctopusGasSmartReadingSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Smart Reading"
+        self._attr_name = "Gas Smart Reading"
         self._attr_unique_id = f"octopus_{account_number}_gas_smart_reading"
-        self._attr_has_entity_name = False
         self._attr_entity_registry_enabled_default = False
 
     @property
@@ -685,7 +677,7 @@ class OctopusGasSmartReadingSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasContractStartSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasContractStartSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas contract start date."""
 
     def __init__(
@@ -695,10 +687,9 @@ class OctopusGasContractStartSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Contract Start"
+        self._attr_name = "Gas Contract Start"
         self._attr_unique_id = f"octopus_{account_number}_gas_contract_start"
         self._attr_device_class = SensorDeviceClass.DATE
-        self._attr_has_entity_name = False
         self._attr_entity_registry_enabled_default = False
 
     @property
@@ -742,7 +733,7 @@ class OctopusGasContractStartSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasContractEndSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasContractEndSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany gas contract end date."""
 
     def __init__(
@@ -752,10 +743,9 @@ class OctopusGasContractEndSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Contract End"
+        self._attr_name = "Gas Contract End"
         self._attr_unique_id = f"octopus_{account_number}_gas_contract_end"
         self._attr_device_class = SensorDeviceClass.DATE
-        self._attr_has_entity_name = False
         self._attr_entity_registry_enabled_default = False
 
     @property
@@ -799,7 +789,7 @@ class OctopusGasContractEndSensor(CoordinatorEntity, SensorEntity):
         return _get_account_device_info(self._account_number)
 
 
-class OctopusGasContractExpiryDaysSensor(CoordinatorEntity, SensorEntity):
+class OctopusGasContractExpiryDaysSensor(OctopusEntity, SensorEntity):
     """Sensor for days until Octopus Germany gas contract expiry."""
 
     def __init__(
@@ -809,11 +799,10 @@ class OctopusGasContractExpiryDaysSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Gas Contract Days Until Expiry"
+        self._attr_name = "Gas Contract Days Until Expiry"
         self._attr_unique_id = f"octopus_{account_number}_gas_contract_expiry_days"
         self._attr_native_unit_of_measurement = "days"
         self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_has_entity_name = False
 
     @property
     def native_value(self) -> int:

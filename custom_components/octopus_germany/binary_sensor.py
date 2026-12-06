@@ -1,8 +1,9 @@
 """Binary sensors for the Octopus Germany integration."""
 
-import asyncio
+from __future__ import annotations
+
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.binary_sensor import (
@@ -10,19 +11,19 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util.dt import as_local, as_utc, parse_datetime, utcnow
 
-from .const import DOMAIN
+from .entity import OctopusEntity
 from .models import AccountData, has_intelligent_capability
 from .sensor import get_account_device_info, get_device_specific_device_info
 
 if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.helpers.entity import DeviceInfo
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import OctopusDataCoordinator
+    from .runtime import OctopusConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,12 +57,14 @@ def _create_intelligent_binary_entities(
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: OctopusConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Octopus Germany binary sensors from a config entry."""
-    data = hass.data[DOMAIN][entry.entry_id]
-    coordinator = data["coordinator"]
-    account_number = data["account_number"]
+    data = entry.runtime_data
+    coordinator = data.coordinator
+    account_number = data.account_number
 
     # Get all account numbers from entry data or coordinator data
     account_numbers = entry.data.get("account_numbers", [])
@@ -110,23 +113,21 @@ async def async_setup_entry(
         _LOGGER.debug("[DISPATCH SENSOR INIT] No binary sensors to add for any account")
 
 
-class OctopusIntelligentDispatchingBinarySensor(CoordinatorEntity, BinarySensorEntity):
+class OctopusIntelligentDispatchingBinarySensor(OctopusEntity, BinarySensorEntity):
     """Binary sensor for active intelligent dispatch windows of one SmartFlex device."""
 
     async def async_added_to_hass(self) -> None:
         """Register callback for coordinator updates and start periodic state update."""
         await super().async_added_to_hass()
-        self.coordinator.async_add_listener(self._handle_coordinator_update)
-        self._periodic_update_task = self.hass.loop.create_task(self._periodic_update())
+        self.async_on_remove(
+            async_track_time_interval(
+                self.hass, self._periodic_update, timedelta(seconds=30)
+            )
+        )
 
-    async def _periodic_update(self) -> None:
-        """Periodically update the sensor state every 30 seconds."""
-        while True:
-            await asyncio.sleep(30)
-            self.async_write_ha_state()
-
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator and force state update."""
+    @callback
+    def _periodic_update(self, _now: datetime) -> None:
+        """Update the dispatch state at local time boundaries."""
         self.async_write_ha_state()
 
     def __init__(
@@ -141,14 +142,11 @@ class OctopusIntelligentDispatchingBinarySensor(CoordinatorEntity, BinarySensorE
         self._account_number = account_number
         self._device_id = device_id
         self._device_name = device_name
-        self._attr_name = (
-            f"Octopus {account_number} {device_name} Intelligent Dispatching"
-        )
+        self._attr_name = f"{device_name} Intelligent Dispatching"
         self._attr_unique_id = (
             f"octopus_{account_number}_{device_id}_intelligent_dispatching"
         )
         self._attr_device_class = None
-        self._attr_has_entity_name = False
         self._attributes = {}
         self._update_attributes()
         _LOGGER.debug(
@@ -598,7 +596,7 @@ class OctopusIntelligentDispatchingBinarySensor(CoordinatorEntity, BinarySensorE
         return get_account_device_info(self._account_number)
 
 
-class OctopusPluggedInBinarySensor(CoordinatorEntity, BinarySensorEntity):
+class OctopusPluggedInBinarySensor(OctopusEntity, BinarySensorEntity):
     """
     Binary sensor for EV plugged-in state derived from SmartFlex device status.
 
@@ -630,11 +628,10 @@ class OctopusPluggedInBinarySensor(CoordinatorEntity, BinarySensorEntity):
         self._device_id = device_id
         self._device_name = device_name
 
-        self._attr_name = f"Octopus {account_number} {device_name} Plugged"
+        self._attr_name = f"{device_name} Plugged"
         self._attr_unique_id = f"octopus_{account_number}_{device_id}_plugged"
         self._attr_icon = "mdi:power-plug"
         self._attr_device_class = BinarySensorDeviceClass.PLUG
-        self._attr_has_entity_name = False
 
     def _get_device_data(self) -> dict | None:
         """Return device payload for this sensor's device id."""

@@ -19,16 +19,15 @@ from homeassistant.components.sensor import (
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType
 from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import OctopusDataCoordinator
+    from .runtime import OctopusConfigEntry
 
 from .const import DOMAIN
 from .data_processing import get_electricity_meter_type
@@ -61,6 +60,7 @@ from .entities.gas import (
     OctopusGasSmartReadingSensor,
     OctopusGasTariffSensor,
 )
+from .entity import OctopusEntity
 from .models import AccountData, CoordinatorData, has_intelligent_capability
 
 _LOGGER = logging.getLogger(__name__)
@@ -244,13 +244,14 @@ def get_device_specific_device_info(
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: OctopusConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Octopus Germany price sensors from a config entry."""
-    # Using existing coordinator from hass.data[DOMAIN] to avoid duplicate API calls
-    data = hass.data[DOMAIN][entry.entry_id]
-    coordinator: OctopusDataCoordinator = data["coordinator"]
-    account_number = data["account_number"]
+    data = entry.runtime_data
+    coordinator: OctopusDataCoordinator = data.coordinator
+    account_number = data.account_number
 
     # Wait for coordinator refresh if needed
     if coordinator.data is None:
@@ -444,7 +445,7 @@ async def async_setup_entry(
     )
 
 
-class OctopusElectricityBalanceSensor(CoordinatorEntity, SensorEntity):
+class OctopusElectricityBalanceSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany electricity balance."""
 
     def __init__(
@@ -454,12 +455,11 @@ class OctopusElectricityBalanceSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Electricity Balance"
+        self._attr_name = "Electricity Balance"
         self._attr_unique_id = f"octopus_{account_number}_electricity_balance"
         self._attr_device_class = SensorDeviceClass.MONETARY
         self._attr_native_unit_of_measurement = "€"
         self._attr_state_class = SensorStateClass.TOTAL
-        self._attr_has_entity_name = False
 
     @property
     def native_value(self) -> float:
@@ -490,7 +490,7 @@ class OctopusElectricityBalanceSensor(CoordinatorEntity, SensorEntity):
         return get_account_device_info(self._account_number)
 
 
-class OctopusHeatBalanceSensor(CoordinatorEntity, SensorEntity):
+class OctopusHeatBalanceSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany heat balance."""
 
     def __init__(
@@ -500,12 +500,11 @@ class OctopusHeatBalanceSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Heat Balance"
+        self._attr_name = "Heat Balance"
         self._attr_unique_id = f"octopus_{account_number}_heat_balance"
         self._attr_device_class = SensorDeviceClass.MONETARY
         self._attr_native_unit_of_measurement = "€"
         self._attr_state_class = SensorStateClass.TOTAL
-        self._attr_has_entity_name = False
 
     @property
     def native_value(self) -> float:
@@ -536,7 +535,7 @@ class OctopusHeatBalanceSensor(CoordinatorEntity, SensorEntity):
         return get_account_device_info(self._account_number)
 
 
-class OctopusLedgerBalanceSensor(CoordinatorEntity, SensorEntity):
+class OctopusLedgerBalanceSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany generic ledger balance."""
 
     def __init__(
@@ -551,12 +550,11 @@ class OctopusLedgerBalanceSensor(CoordinatorEntity, SensorEntity):
         self._account_number = account_number
         self._ledger_type = ledger_type
         ledger_name = ledger_type.replace("_LEDGER", "").replace("_", " ").title()
-        self._attr_name = f"Octopus {account_number} {ledger_name} Balance"
+        self._attr_name = f"{ledger_name} Balance"
         self._attr_unique_id = f"octopus_{account_number}_{ledger_type.lower()}_balance"
         self._attr_device_class = SensorDeviceClass.MONETARY
         self._attr_native_unit_of_measurement = "€"
         self._attr_state_class = SensorStateClass.TOTAL
-        self._attr_has_entity_name = False
 
     @property
     def native_value(self) -> float:
@@ -588,7 +586,7 @@ class OctopusLedgerBalanceSensor(CoordinatorEntity, SensorEntity):
         return get_account_device_info(self._account_number)
 
 
-class OctopusElectricityLatestReadingSensor(CoordinatorEntity, SensorEntity):
+class OctopusElectricityLatestReadingSensor(OctopusEntity, SensorEntity):
     """Sensor for Octopus Germany latest electricity meter reading."""
 
     def __init__(
@@ -598,11 +596,10 @@ class OctopusElectricityLatestReadingSensor(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
 
         self._account_number = account_number
-        self._attr_name = f"Octopus {account_number} Electricity Latest Reading"
+        self._attr_name = "Electricity Latest Reading"
         self._attr_unique_id = f"octopus_{account_number}_electricity_latest_reading"
         self._attr_device_class = SensorDeviceClass.ENERGY
         self._attr_state_class = SensorStateClass.TOTAL_INCREASING
-        self._attr_has_entity_name = False
         self._attributes = {}
 
         # Initialize attributes right after creation
@@ -731,7 +728,7 @@ class OctopusElectricityLatestReadingSensor(CoordinatorEntity, SensorEntity):
         return get_account_device_info(self._account_number)
 
 
-class OctopusElectricityMeterRegisterSensor(CoordinatorEntity, SensorEntity):
+class OctopusElectricityMeterRegisterSensor(OctopusEntity, SensorEntity):
     """Sensor for a populated OBIS register on one meter."""
 
     def __init__(

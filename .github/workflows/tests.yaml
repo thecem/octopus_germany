@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -r <(python -c 'import json; print("\n".join(json.load(open("custom_components/octopus_germany/manifest.json"))["requirements"]))')
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Check config flow coverage
+        run: |
+          python -m coverage run --source=custom_components.octopus_germany.config_flow -m pytest -q tests/test_config_flow.py
+          python -m coverage report -m --fail-under=100

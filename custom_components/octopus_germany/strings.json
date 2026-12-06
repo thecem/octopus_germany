@@ -7,6 +7,10 @@
         "data": {
           "email": "Email",
           "password": "Password"
+        },
+        "data_description": {
+          "email": "Email address used to sign in to Octopus Energy Germany.",
+          "password": "Password for your Octopus Energy Germany account."
         }
       },
       "reconfigure": {
@@ -15,14 +19,21 @@
         "data": {
           "email": "Email",
           "password": "Password"
+        },
+        "data_description": {
+          "email": "Email address used to sign in to Octopus Energy Germany.",
+          "password": "Password for your Octopus Energy Germany account."
         }
       }
     },
     "error": {
+      "already_configured": "This email address is already associated with another Octopus Germany entry.",
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
+      "login_failed": "Login failed. Check your credentials and try again later.",
       "unknown": "[%key:common::config_flow::error::unknown%]",
-      "no_accounts": "No accounts found for this user"
+      "no_accounts": "No accounts found for this user",
+      "no_active_accounts": "No active accounts were found. Check your Octopus Energy account status."
     },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
@@ -55,6 +66,14 @@
     }
   },
   "options": {
+    "error": {
+      "already_configured": "This email address is already associated with another Octopus Germany entry.",
+      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
+      "login_failed": "Login failed. Check your credentials and try again later.",
+      "unknown": "[%key:common::config_flow::error::unknown%]",
+      "no_accounts": "No accounts found for this user",
+      "no_active_accounts": "No active accounts were found. Check your Octopus Energy account status."
+    },
     "step": {
       "init": {
         "title": "Octopus Germany Options",
@@ -65,6 +84,13 @@
           "update_interval": "Polling interval (minutes)",
           "intelligent_update_interval": "Intelligent polling interval (minutes)",
           "export_download_link_validity_hours": "Export download link validity (hours)"
+        },
+        "data_description": {
+          "email": "Email address used to sign in to Octopus Energy Germany.",
+          "password": "Enter your account password to validate the settings.",
+          "update_interval": "Base account data polling interval, from 1 to 60 minutes; default 30.",
+          "intelligent_update_interval": "Intelligent device data polling interval, from 1 to 60 minutes; default 3.",
+          "export_download_link_validity_hours": "Validity for newly created download links, from 1 to 168 hours; default 24. Existing links keep their expiry."
         }
       }
     }

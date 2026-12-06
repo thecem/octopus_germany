@@ -68,6 +68,28 @@ file.
 - Once started, open [http://localhost:8123](http://localhost:8123) (VS Code will also offer to forward the port automatically).
 - Use the **Run Lint** task or `scripts/lint` to run Ruff.
 
+### Running tests
+
+Install the requirements from `custom_components/octopus_germany/manifest.json`
+in addition to `requirements.txt`, then run:
+
+```bash
+python -m pytest -q
+python -m coverage run --source=custom_components.octopus_germany.config_flow -m pytest -q tests/test_config_flow.py
+python -m coverage report -m --fail-under=100
+```
+
+GitHub Actions runs the same tests and enforces full config-flow coverage.
+
+## Home Assistant quality scale
+
+The project targets the Bronze quality scale but does not claim an official
+tier. Dependency transparency remains unverified for XlsxWriter: its public
+repository has tagged releases and test/lint workflows, but no visible public
+workflow that builds and publishes the package. The dependency is retained
+because the existing cost-report XLSX export uses it; revisit this when its
+release provenance can be verified or a tested replacement is available.
+
 ### GitHub Copilot in the container
 
 `GitHub.copilot` and `GitHub.copilot-chat` are installed automatically inside the container, but you still need to sign in manually:

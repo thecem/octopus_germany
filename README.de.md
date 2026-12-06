@@ -59,6 +59,21 @@ Wenn du über [meinen Empfehlungslink](https://octopusenergy.de/empfehlungen?ref
 - Strom- und Gaszaehlerstaende an die OE-API uebermitteln; Einreichungen unterstuetzen Tageswerte, keine 15-Minuten-Intervalle
 - Multi-Account und Multi-Device Support
 
+Schlaegt der Basisdatenabruf fuer alle Konten eines Eintrags fehl, werden
+coordinator-abhaengige Entitaeten bis zum naechsten erfolgreichen Abruf als
+nicht verfuegbar angezeigt. Home Assistant wiederholt die Einrichtung, wenn
+bereits der erste Abruf fehlschlaegt.
+Auch nach einer fehlgeschlagenen Anmeldung wird die Einrichtung wiederholt.
+Bei der Pruefung von Zugangsdaten werden Verbindungsfehler gesondert gemeldet;
+andere Anmeldefehler werden nicht unbelegt als falsches Passwort eingestuft.
+Die Pruefung nutzt ein eigenes Token und veraendert das laufende Konto nicht.
+
+Die Entitaeten der Integration verwenden Namen relativ zu ihrem zugeordneten
+Home-Assistant-Geraet. Anzeigenamen koennen sich nach dem Update aendern;
+bestehende Entity-IDs, Unique IDs und eigene Entity-Einstellungen bleiben
+erhalten. Neue Entitaeten koennen andere Standard-Entity-IDs erhalten. IDs in
+Automationen und Templates in der Entity-Registry pruefen.
+
 ## Installation
 
 ### Home Assistant Marketplace
@@ -104,6 +119,21 @@ oder fehlgeschlagenen Aktualisierungen achten.
 2. Home Assistant neu starten
 3. Integration in Einstellungen > Geraete und Dienste hinzufuegen
 
+Jeder Integrationseintrag muss eine eigene E-Mail-Adresse verwenden. Bei einer
+Aenderung der Zugangsdaten bleibt die urspruengliche E-Mail als bestehende
+Unique ID des Eintrags reserviert; Entity-IDs und Unique IDs werden durch diese
+Pruefung nicht umbenannt.
+
+### Integration entfernen
+
+Octopus Germany unter **Einstellungen** > **Geraete und Dienste** entfernen.
+Um auch den Code zu deinstallieren, die Integration im Marketplace entfernen
+oder den manuell installierten Ordner `custom_components/octopus_germany`
+loeschen und Home Assistant neu starten. Exportdateien unter
+`/config/octopus_germany/exports` werden von der Integration nicht entfernt;
+bei Bedarf koennen sie manuell geloescht werden. Historische Statistiken in
+den Home-Assistant-Statistikwerkzeugen pruefen, bevor sie entfernt werden.
+
 ## Konfiguration
 
 Die Konfiguration erfolgt komplett ueber die Home-Assistant-UI:
@@ -112,6 +142,12 @@ Die Konfiguration erfolgt komplett ueber die Home-Assistant-UI:
 2. Integration hinzufuegen
 3. Octopus Germany auswaehlen
 4. Login-Daten eingeben
+
+Wenn alle gefundenen Konten einen inaktiven Status haben, zeigt die
+Zugangsdatenpruefung einen Fehler. Home Assistant versucht die Einrichtung
+erneut, wenn kein aktives Konto gefunden wird oder weder Konten noch eine
+gespeicherte Kontonummer verfuegbar sind. API-Antworten ohne Status werden
+weiterhin unterstuetzt.
 
 ## Dokumentation
 
@@ -146,6 +182,12 @@ Fuer eine kompakte Startseite sind die Details aufgeteilt:
   - Strom- oder Gaszaehlerstand an die OE-API uebermitteln
 - octopus_germany.refresh_intelligent_data
   - Intelligent-Geraete- und Dispatch-Daten sofort aktualisieren
+
+Aktionen benoetigen einen geladenen Integrationseintrag. Kontoaktionen verwenden
+das passende Konto, Geraeteeinstellungen das passende Geraet. Bei mehreren
+Eintraegen werden unbekannte oder mehrdeutige Geraete abgelehnt. Eine rohe
+Geraete-UUID funktioniert bei genau einem geladenen Eintrag weiterhin auch
+ohne Zuordnung in den aktuellen Daten.
 
 ## Hinweis zu iMSys / SMGW-HAN
 

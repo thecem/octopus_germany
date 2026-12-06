@@ -57,6 +57,13 @@ Wichtige Einschraenkung:
 
 ## Dienste
 
+Aktionen benoetigen einen geladenen Integrationseintrag. Kontoaktionen
+verwenden das passende Konto und lehnen Konten ab, die in mehreren geladenen
+Eintraegen vorhanden sind. Geraeteeinstellungen verwenden das passende Geraet;
+bei mehreren Eintraegen werden unbekannte oder mehrdeutige Geraete abgelehnt.
+Bei genau einem geladenen Eintrag funktioniert eine rohe Octopus-Geraete-UUID
+weiterhin auch ohne Zuordnung in den aktuellen Daten.
+
 ### `octopus_germany.refresh_intelligent_data`
 
 Fordert fuer alle eingerichteten Konten mit Intelligent-Tarif sofort eine Aktualisierung von Geraete- und Dispatch-Daten an. Konten ohne diese Faehigkeit werden ignoriert.
