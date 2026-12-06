@@ -162,7 +162,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
         )
         assert metadata["homeassistant"] == "2026.11.0"
         assert (
-            "homeassistant==2026.11.0"
+            "homeassistant==2026.12.0"
             in (repository / "requirements.txt")
             .read_text(encoding="utf-8")
             .splitlines()

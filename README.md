@@ -17,7 +17,7 @@ This custom component integrates Octopus Germany services with Home Assistant, p
 *This integration is in no way affiliated with Octopus Energy.*
 
 Requires Home Assistant **2026.11.0 or newer**. Development and regression
-tests target Home Assistant **2026.11.0**, as installed by the development
+tests target Home Assistant **2026.12.0**, as installed by the development
 container setup. The minimum supported version is declared in `hacs.json`.
 Local brand icons are the existing integration assets from
 [Home Assistant Brands](https://github.com/home-assistant/brands/tree/2f58791c0fcd701b195506a076f18e0248dc2ef9/custom_integrations/octopus_germany).
