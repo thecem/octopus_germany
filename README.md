@@ -65,7 +65,7 @@ Sign up through my referral link and receive **150 €** as a bill credit. Eligi
 - **Multi-Account**: Support for multiple Octopus accounts under one integration
 - **Multi-Device**: Support for multiple Devices (EV, charger, heatpumps) under multiple accounts
 - **Gas infrastructure monitoring** (MALO/MELO numbers, meters, readings)
-- **Latest Electricity meter reading**
+- **Latest Electricity meter reading**: Uses the newest valid timestamped total import register (`1.8.0`) from the selected meter. The sensor is unavailable if that reading is missing; existing incorrect statistics are not automatically corrected.
 - **Gas contract tracking** with expiry countdown
 - **[octopus-energy-rates-card](https://github.com/lozzd/octopus-energy-rates-card) compatibility** for dynamic tariff visualization
 

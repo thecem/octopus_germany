@@ -292,11 +292,10 @@ async def async_setup_entry(
                     )
                     entities.append(OctopusElectricityPriceSensor(acc_num, coordinator))
 
-                # Create electricity latest reading sensor when data exists.
-                if account_data.get("electricity_latest_reading"):
-                    entities.append(
-                        OctopusElectricityLatestReadingSensor(acc_num, coordinator)
-                    )
+                # Create the sensor even if the first reading is not available yet.
+                entities.append(
+                    OctopusElectricityLatestReadingSensor(acc_num, coordinator)
+                )
 
                 # Create electricity smart-meter readings sensor for
                 # electricity-enabled accounts.

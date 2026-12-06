@@ -1,5 +1,15 @@
 # Release Notes
 
+## Version 0.0.205 (2026-12-02)
+
+### Fixes
+
+- `electricity_latest_reading` now uses the newest valid, timestamped total
+  import register (OBIS `1.8.0`) from the selected meter, rather than a tariff
+  sub-register or export register. If none is available, the sensor is
+  unavailable instead of reporting an unrelated value. Previously recorded
+  incorrect long-term statistics are not automatically corrected.
+
 ## Version 0.0.204 (2026-11-07)
 
 ### Fixes
