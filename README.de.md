@@ -149,6 +149,12 @@ erneut, wenn kein aktives Konto gefunden wird oder weder Konten noch eine
 gespeicherte Kontonummer verfuegbar sind. API-Antworten ohne Status werden
 weiterhin unterstuetzt.
 
+Fahrzeuge und Ladepunkte, die aus der Octopus-App geloescht wurden, koennen
+manuell auf ihrer Home-Assistant-Geraeteseite entfernt werden. Das ist moeglich,
+sobald ein erfolgreicher Intelligent-Datenabruf bestaetigt, dass Octopus das
+Geraet nicht mehr liefert. Noch verbundene Geraete sind vor dem Entfernen
+geschuetzt.
+
 ## Dokumentation
 
 Fuer eine kompakte Startseite sind die Details aufgeteilt:

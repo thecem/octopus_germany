@@ -197,7 +197,7 @@ def test_entry_lifecycle_stops_token_refresh(
                 entry = result.get("result")
                 assert entry is not None
                 entry.supports_unload = True
-                entry.supports_remove_device = False
+                entry.supports_remove_device = True
                 api = OctopusGermany("test@example.com", "sample")
                 refresh_task = api._token_manager._refresh_task  # noqa: SLF001
                 assert refresh_task is not None

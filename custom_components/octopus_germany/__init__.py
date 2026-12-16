@@ -11,6 +11,7 @@ from .file_exports import async_register_export_download_view
 from .lifecycle import (
     _async_fetch_account_data,
     _async_update_options,
+    async_remove_config_entry_device,
     async_setup_entry,
     async_unload_entry,
 )
@@ -33,6 +34,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:  # noqa:
 __all__ = [
     "_async_fetch_account_data",
     "_async_update_options",
+    "async_remove_config_entry_device",
     "async_setup",
     "async_setup_entry",
     "async_unload_entry",

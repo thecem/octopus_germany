@@ -1,5 +1,13 @@
 # Release Notes
 
+## Version 0.0.209 (2026-12-16)
+
+### Fixes
+
+- Allow manually removing a vehicle or charge point from Home Assistant after
+  Octopus no longer returns it. Devices still present in the latest successful
+  Intelligent data refresh cannot be removed this way.
+
 ## Version 0.0.208 (2026-12-06)
 
 ### Compatibility

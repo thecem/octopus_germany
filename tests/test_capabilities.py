@@ -40,6 +40,7 @@ from custom_components.octopus_germany.const import (
     CONF_PASSWORD,
     CONF_UPDATE_INTERVAL,
     DEFAULT_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
+    DOMAIN,
     INTELLIGENT_UPDATE_INTERVAL,
     UPDATE_INTERVAL,
 )
@@ -91,6 +92,7 @@ from custom_components.octopus_germany.grid_fee_schedule import load_grid_fee_sc
 from custom_components.octopus_germany.lifecycle import (
     _merge_intelligent_coordinator_data,
     _migrate_legacy_device_entity_ids,
+    async_remove_config_entry_device,
 )
 from custom_components.octopus_germany.lifecycle import (
     async_setup_entry as async_setup_integration_entry,
@@ -159,6 +161,62 @@ from custom_components.octopus_germany.tariff import (
 
 class TariffCapabilitiesTest(unittest.TestCase):
     """Verify feature detection for supported account response shapes."""
+
+    def test_device_removal_only_allows_confirmed_missing_devices(self) -> None:
+        """Only devices absent from the last successful refresh can be removed."""
+
+        async def exercise() -> None:
+            coordinator = Mock(
+                last_update_success=True,
+                data={
+                    "account-1": {
+                        "devices": [{"id": "active-device"}],
+                    }
+                },
+            )
+            config_entry = Mock(
+                entry_id="entry-1",
+                runtime_data=Mock(
+                    intelligent_coordinator=coordinator,
+                    capabilities_by_account={
+                        "account-1": Mock(has_intelligent_dispatches=True)
+                    },
+                ),
+            )
+            active_device = Mock(
+                config_entry_id="entry-1",
+                identifiers={(DOMAIN, "device_active-device")},
+            )
+            removed_device = Mock(
+                config_entry_id="entry-1",
+                identifiers={(DOMAIN, "device_removed-device")},
+            )
+            unrelated_device = Mock(
+                config_entry_id="entry-1",
+                identifiers={(DOMAIN, "A-EXAMPLE")},
+            )
+
+            assert not await async_remove_config_entry_device(
+                Mock(), config_entry, active_device
+            )
+            assert await async_remove_config_entry_device(
+                Mock(), config_entry, removed_device
+            )
+            assert not await async_remove_config_entry_device(
+                Mock(), config_entry, unrelated_device
+            )
+
+            coordinator.last_update_success = False
+            assert not await async_remove_config_entry_device(
+                Mock(), config_entry, removed_device
+            )
+            coordinator.last_update_success = True
+            coordinator.data = {}
+            assert not await async_remove_config_entry_device(
+                Mock(), config_entry, removed_device
+            )
+
+        asyncio.run(exercise())
 
     def test_setup_retries_failed_login_without_guessing_the_cause(self) -> None:
         """A failed login may be transient and must not permanently fail setup."""

@@ -1036,6 +1036,56 @@ async def async_unload_entry(hass: HomeAssistant, entry: OctopusConfigEntry) -> 
     return unload_ok
 
 
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,  # noqa: ARG001
+    config_entry: OctopusConfigEntry,
+    device_entry: dr.AnyDeviceEntry,
+) -> bool:
+    """Allow manual removal of devices no longer returned by Octopus."""
+    if device_entry.config_entry_id != config_entry.entry_id:
+        return False
+
+    device_ids = {
+        identifier.removeprefix("device_")
+        for domain, identifier in device_entry.identifiers
+        if domain == DOMAIN and identifier.startswith("device_")
+    }
+    if len(device_ids) != 1:
+        return False
+
+    runtime_data = config_entry.runtime_data
+    coordinator = runtime_data.intelligent_coordinator
+    if (
+        coordinator is None
+        or not coordinator.last_update_success
+        or not isinstance(coordinator.data, dict)
+    ):
+        return False
+
+    intelligent_accounts = {
+        account_number
+        for account_number, capabilities in runtime_data.capabilities_by_account.items()
+        if capabilities.has_intelligent_dispatches
+    }
+    if not intelligent_accounts or not intelligent_accounts.issubset(coordinator.data):
+        return False
+
+    device_id = next(iter(device_ids))
+    for account_number in intelligent_accounts:
+        data = coordinator.data[account_number]
+        if not isinstance(data, dict):
+            return False
+        devices = data.get("devices")
+        if not isinstance(devices, list):
+            return False
+        if any(not isinstance(device, dict) for device in devices):
+            return False
+        if any(device.get("id") == device_id for device in devices):
+            return False
+
+    return True
+
+
 async def _async_update_options(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
     """Handle options update."""
     # update entry replacing data with new options
