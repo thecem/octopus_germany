@@ -46,7 +46,7 @@ def test_release_body_always_includes_sponsors_and_generated_notes(
         **os.environ,
         "VERSION": "1.2.3",
         "GITHUB_ENV": str(github_env),
-        "MIN_HA_VERSION": "2026.11.0",
+        "MIN_HA_VERSION": "2026.12.2",
     }
     subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", extract["run"]],
@@ -68,7 +68,7 @@ def test_release_body_always_includes_sponsors_and_generated_notes(
     assert ("Curated changes" in body) is has_version
     assert "Wrong version" not in body
     assert "Generated changes" in body
-    assert "**Minimum HA Version**: 2026.11.0" in body
+    assert "**Minimum HA Version**: 2026.12.2" in body
     assert body.count("https://github.com/sponsors/thecem") == 1
     assert body.count("https://ko-fi.com/K3K71LPRM2") == 1
 

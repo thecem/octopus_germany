@@ -1,5 +1,14 @@
 # Release Notes
 
+## Version 0.0.210 (2026-12-16)
+
+### Compatibility and security
+
+- Require Home Assistant 2026.12.2 or newer, which includes the critical
+  security fixes for vulnerabilities in the `orjson` library.
+- Update the development and regression-test environment to Home Assistant
+  2026.12.2.
+
 ## Version 0.0.209 (2026-12-16)
 
 ### Fixes

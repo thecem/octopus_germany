@@ -648,16 +648,16 @@ class TariffCapabilitiesTest(unittest.TestCase):
         )
         assert manifest["iot_class"] == "cloud_polling"
 
-    def test_marketplace_metadata_targets_home_assistant_202611(self) -> None:
+    def test_marketplace_metadata_targets_home_assistant_2026122(self) -> None:
         repository = Path(__file__).resolve().parents[1]
         integration = repository / "custom_components" / "octopus_germany"
         metadata = json.loads((repository / "hacs.json").read_text(encoding="utf-8"))
         manifest = json.loads(
             (integration / "manifest.json").read_text(encoding="utf-8")
         )
-        assert metadata["homeassistant"] == "2026.11.0"
+        assert metadata["homeassistant"] == "2026.12.2"
         assert (
-            "homeassistant==2026.12.0"
+            "homeassistant==2026.12.2"
             in (repository / "requirements.txt")
             .read_text(encoding="utf-8")
             .splitlines()

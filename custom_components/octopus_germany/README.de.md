@@ -25,9 +25,9 @@ GitHub Sponsors oder Ko-fi unterstuetzen:
 GitHub Sponsors ist jetzt freigeschaltet. Du kannst das Projekt ueber
 GitHub Sponsors oder Ko-fi unterstuetzen.
 
-Voraussetzung ist Home Assistant **2026.11.0 oder neuer**. Entwicklung,
+Voraussetzung ist Home Assistant **2026.12.2 oder neuer**. Entwicklung,
 Regressionstests und das Setup des Entwicklungscontainers verwenden
-Home Assistant **2026.11.0**. Markenbilder werden im Ordner `brand/` mitgeliefert.
+Home Assistant **2026.12.2**. Markenbilder werden im Ordner `brand/` mitgeliefert.
 
 **Zu den Zaehlern:** Downloads zaehlen GitHub-Release-Asset-Downloads aller
 Versionen, einschliesslich erneuter Downloads und Updates. Die Zaehlung begann

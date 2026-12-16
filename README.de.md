@@ -16,9 +16,9 @@ Diese Custom Integration bindet Octopus Energy Germany in Home Assistant ein. Si
 
 *Diese Integration ist nicht offiziell mit Octopus Energy verbunden.*
 
-Voraussetzung ist Home Assistant **2026.11.0 oder neuer**. Entwicklung,
+Voraussetzung ist Home Assistant **2026.12.2 oder neuer**. Entwicklung,
 Regressionstests und das Setup des Entwicklungscontainers verwenden
-Home Assistant **2026.12.0**. Die Mindestversion steht in `hacs.json`;
+Home Assistant **2026.12.2**. Die Mindestversion steht in `hacs.json`;
 die vorhandenen Markenbilder werden im Integrationsordner `brand/` mitgeliefert.
 
 **Zu den Zaehlern:** Downloads zaehlen GitHub-Release-Asset-Downloads aller
