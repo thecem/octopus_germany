@@ -24,6 +24,8 @@ GitHub Sponsors oder Ko-fi unterstuetzen:
 
 GitHub Sponsors ist jetzt freigeschaltet. Du kannst das Projekt ueber
 GitHub Sponsors oder Ko-fi unterstuetzen.
+Wenn dir die Integration hilft, freuen wir uns auch ueber einen
+[GitHub-Stern](https://github.com/thecem/octopus_germany). Vielen Dank!
 
 Voraussetzung ist Home Assistant **2026.12.2 oder neuer**. Entwicklung,
 Regressionstests und das Setup des Entwicklungscontainers verwenden
@@ -35,55 +37,51 @@ mit den ZIP-Release-Assets im November 2026; fruehere Installationen fehlen.
 Aktive Installationen stammen aus freiwilligen Home-Assistant-Analytics-Meldungen
 und erfassen nicht alle Nutzer. Beide Zaehler messen unterschiedliche Dinge.
 
+## Freiwillige Geraetepruefung
+
+Hilf uns, die Unterstuetzung fuer Waermepumpen und Wechselrichter zu verstehen,
+ohne neue Entitaeten anzulegen. Unter **Einstellungen > Geraete & Dienste >
+Octopus Germany > Konfigurieren** die optionale Geraetepruefung auswaehlen,
+Zugangsdaten eingeben und absenden. Geprueft werden die aktuell geladenen Konten,
+auch wenn gleichzeitig Zugangsdaten geaendert werden.
+
+Die Pruefung fragt beide Octopus-APIs nur lesend ab und uebermittelt dafuer die
+erforderliche Kontonummer und Anmeldung an Octopus. Antworten werden kurzzeitig
+in Home Assistant verarbeitet. Der Bericht enthaelt ausschliesslich Geraetetypen,
+Anzahlen und freigegebene Feldnamen mit vorhandenen Werten; Zugangsdaten,
+Konto- oder Geraete-IDs, Namen, Messwerte und rohe API-Fehler werden nicht
+gespeichert. Technische Angaben koennen dennoch Rueckschluesse auf deine
+Ausstattung erlauben. Fehlgeschlagene Konten bedeuten einen unvollstaendigen
+Bericht; ein fehlendes Feld belegt nicht, dass es nicht unterstuetzt wird.
+Jede Geraete-API-Abfrage endet nach 15 Sekunden; die Anmeldung kann laenger dauern.
+
+Pruefe das Ergebnis und bestaetige zum lokalen Speichern oder brich zum
+Verwerfen ab. Es wird nichts automatisch an das Projekt uebermittelt. Zum
+freiwilligen Teilen lade die Diagnose im Home-Assistant-Menue der Integration
+herunter, pruefe die **gesamte** Datei auf private Angaben und nutze die
+[Issue-Vorlage fuer Geraetefaehigkeiten](https://github.com/thecem/octopus_germany/issues/new?template=device_capabilities.yml).
+Falls ein Geraet oder eine Funktion fehlt, teile uns das gerne in einem Issue mit.
+Ein Screenshot aus der Octopus-App ist optional; bitte vorher alle
+identifizierenden Angaben entfernen. Issues und Anhaenge sind oeffentlich.
+Zum Entfernen des lokalen Berichts in den Integrationsoptionen
+**Gespeicherten Geraetebericht loeschen** auswaehlen und speichern.
+
 ## Freund*innen werben
 
 Wenn du über [meinen Empfehlungslink](https://octopusenergy.de/empfehlungen?referralCode=free-cat-744) zu Octopus Energy wechselst, erhältst du **150 €** als Rechnungsgutschrift. Es gelten die Teilnahmebedingungen von Octopus Energy.
 
 ## Installation und Konfiguration
 
-Installation ueber **Einstellungen** > **Marketplace**: nach **Octopus Germany**
-suchen und installieren. Falls nicht gelistet, **Vom Link hinzufuegen** mit
-`https://github.com/thecem/octopus_germany` verwenden und GitHub bei Aufforderung
-verbinden. Anschliessend Home Assistant neu starten.
-
-Die Einrichtung erfolgt danach in Home Assistant ueber:
-
-1. Einstellungen > Geraete und Dienste
-2. Integration hinzufuegen
-3. Octopus Germany auswaehlen
-4. Login-Daten eingeben
+Siehe [Installation](../../README.de.md#installation) und
+[Konfiguration](../../README.de.md#konfiguration) in der zentralen Dokumentation.
 
 ### Umstieg von HACS
 
-Home Assistant 2026.11 migriert HACS-Inhalte beim Start automatisch.
-Installierte Integrationen, eigene Repositories und die Entity-IDs der
-Update-Entitaeten bleiben erhalten; HACS selbst wird entfernt.
-Octopus Germany nicht deinstallieren und Entitaeten nicht neu anlegen.
-Bisherige HACS-Repository-Buttons oeffnen weiterhin den Marketplace.
-`hacs.json` bleibt erforderlich, damit eigene Repositories Updates erhalten.
-
-Eigene Templates mit `integration_entities('hacs')` auf
-`integration_entities('marketplace')` umstellen. Hinweise zum notwendigen
-Neustart stehen jetzt unter **Einstellungen** > **System** > **Reparaturen**,
-nicht im Update-Attribut `release_summary`. YAML-Dashboard-Ressourcen auf
-`/local/community/` statt `/hacsfiles/` umstellen; alte Pfade funktionieren weiter.
-Siehe [HA-Migrationshinweise](https://www.home-assistant.io/integrations/marketplace/#coming-from-hacs).
-
-Marketplace installiert das Release-Asset `octopus_germany.zip`. Die native
-Downloadanzeige stammt von GitHub und zaehlt Downloads des ausgewaehlten
-Release-Assets, nicht alle bisherigen Downloads oder die aktiven Installationen
-im Badge oben.
-
-Fehlt die Downloadanzeige trotz Downloads auf GitHub, im Drei-Punkte-Menue der
-Marketplace-Repository-Seite **Informationen aktualisieren** auswaehlen.
-Die ausgewaehlte Version muss ein Release mit `octopus_germany.zip` sein
-(ab v0.0.202), nicht der Branch `main` oder ein aelteres Release ohne Asset.
-Ein Wert von null wird ausgeblendet. GitHub-/Katalogdaten und Badges koennen
-unterschiedlich lange zwischengespeichert sein; auf Hinweise zu GitHub-Limits
-oder fehlgeschlagenen Aktualisierungen achten.
+Siehe [Umstieg von HACS](../../README.de.md#umstieg-von-hacs).
 
 ## Dokumentationsstruktur
 
+- Zentraler Einstieg: [README.de.md](../../README.de.md)
 - Entitaeten und Attribute: siehe [Entitaeten-Ueberblick](#entitaeten-ueberblick)
 - [Aktionen und Dienste](../../docs/ACTIONS_AND_SERVICES.de.md)
 - [Stromkostenbericht und Berechnungen](../../docs/COST_REPORT.de.md)
@@ -94,6 +92,9 @@ oder fehlgeschlagenen Aktualisierungen achten.
 Smart-Meter-Jahresdateien werden ueber paginierte Monatsabfragen in der konfigurierten Home-Assistant-Zeitzone erstellt. Quelle und Messqualitaet werden als Metadaten zurueckgegeben; auch intern konsistente Intervalle koennen geschaetzt sein.
 
 Kostenberichte verwenden Agreement-Preise und zeitgueltige API-Netzentgelte. Sie sind Schaetzungen, keine Lieferantenrechnung und keine Rechtsentscheidung. Dynamische Abrechnungen lassen sich ohne historische Ist-Intervallpreise nicht verlaesslich rekonstruieren; Prognosen sind keine historischen Preise. Formeln, Eingaben, unvollstaendige Daten und regulatorischer Kontext sind im [Leitfaden zum Stromkostenbericht](../../docs/COST_REPORT.de.md) beschrieben.
+
+Fehlt der Netz-Basiswert zum Vertragsstart, ist der XLSX-Bericht unvollstaendig
+und betroffene Summen bleiben bis zur Ergaenzung des Werts leer.
 
 Fehlen API-Saetze, kann eine optionale Datei stunden- und gueltigkeitsbezogene Werte je Netzbetreiber enthalten. Die [Beispieldatei](../../docs/examples/grid_fee_schedules.example.json) zeigt das Format mit einzeln erhaltenen Stunden 0 bis 23.
 
@@ -146,6 +147,10 @@ Hinweis:
 - switch.octopus_germany_<account_number>_<device_id>_boost_charge
 
 Geraetebezogene Entitaets-IDs verwenden die stabile Octopus-Geraete-UUID. Der Anzeigename bleibt lesbar, sodass gleiche Namen nicht zu Kollisionen fuehren.
+
+Bei UUID-basierten Doppeleintraegen bleiben beide Entitaeten und ihre
+Einstellungen erhalten. Ein Warnhinweis nennt sie zur manuellen Pruefung;
+der alte Eintrag wird nicht automatisch reaktiviert.
 
 ## Dienste
 

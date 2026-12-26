@@ -2,14 +2,55 @@
 
 Current user-facing references are [README.md](README.md), [Actions and Services](docs/ACTIONS_AND_SERVICES.md), and [Electricity Cost Report](docs/COST_REPORT.md). This file is maintainer-oriented; public service behavior belongs in those pages.
 
+## Bronze-oriented review
+
+This is a working evidence checklist, not an official Home Assistant quality
+rating. See the [Home Assistant Bronze rules](https://contributors.home-assistant.io/core/quality-scale/rules/#bronze).
+
+| Rule | Evidence or remaining review |
+|---|---|
+| action-setup | `__init__.py` registers actions in `async_setup`. |
+| appropriate-polling | **Open:** The existing options flow exposes polling intervals, whereas the [Bronze rule](https://contributors.home-assistant.io/core/quality-scale/appropriate-polling/) requires a developer-selected interval rather than a config-flow field. Removing those controls changes existing user experience and needs a compatibility decision. [Kraken's GB API guidance](https://developer.oegb-kraken.energy/guides/graphql/api-basics/#usage-constraints) describes query complexity, hourly points and per-field limits, but does not establish applicable German account limits. Supplier confirmation is still needed. |
+| brands | The README links to the existing `octopus_germany` assets in Home Assistant Brands. |
+| common-modules | Coordinator and entity base are in `coordinator.py` and `entity.py`. |
+| config-flow | UI flows and field descriptions are in `config_flow.py` and `strings.json`. |
+| config-flow-test-coverage | CI measures statement coverage for `config_flow.py` at 100%, including error and recovery tests. |
+| dependency-transparency | Both pinned releases have public source and are on PyPI. [python-graphql-client 0.4.3](https://github.com/prodigyeducation/python-graphql-client/blob/v0.4.3/.github/workflows/pythonpublish.yml) defines a public build/publish workflow. [XlsxWriter 3.2.9](https://github.com/jmcnamara/XlsxWriter/tree/RELEASE_3.2.9/.github/workflows) has public test workflows, but its PyPI build/publish provenance is not established by these workflows. |
+| docs-actions | [Actions and services](docs/ACTIONS_AND_SERVICES.md). |
+| docs-conditions | The README explains use of Home Assistant's standard conditions. |
+| docs-high-level-description | The README describes the service and its capabilities. |
+| docs-installation-instructions | The README includes prerequisites and installation steps. |
+| docs-removal-instructions | The README describes removal and retained exports. |
+| docs-triggers | The README explains use of Home Assistant's standard triggers. |
+| entity-event-setup | Timers examined in binary and electricity sensors are registered after entity setup and cancelled on removal; review any new subscriptions. |
+| entity-unique-id | Entity classes define unique IDs; continue checking new entities and migrations for collisions. |
+| has-entity-name | Coordinator-backed entities inherit the setting from `OctopusEntity`. |
+| runtime-data | Config-entry resources are stored in `entry.runtime_data`. |
+| test-before-configure | The config flow validates login and account discovery. |
+| test-before-setup | Setup performs coordinator first refreshes and handles unavailable accounts. |
+| unique-config-entry | The config flow checks reserved unique IDs and existing entry email addresses. |
+
 ## Architecture Overview
 
 ### Core Components
 - **Base Coordinator**: Account, tariff, meter and optional grid-fee data using `DataUpdateCoordinator`
 - **Intelligent Coordinator**: Optional device and dispatch polling for eligible accounts
 - **API Client** (`octopus_germany.py` plus `api/` mixins): Handles GraphQL authentication, token refresh, and endpoint-specific API calls
+- **GraphQL documents** (`api/graphql/`): Grouped by account, device, meter, grid-fee, and diagnostic functionality. `api/queries.py` retains the historical imports.
+- **Tariffs**: Dynamic forecast pricing is isolated in `tariffs/dynamic.py`; common and time-of-use helpers remain in `tariff.py`, which retains the existing imports.
+- **Domain sensors**: `electricity/sensors.py`, `gas/sensors.py`, and `smartflex/` contain the existing electricity, gas, and SmartFlex device entities. Historical `entities/` imports remain available.
+- **Reports** (`reports/`): Calculations, measurement preparation, grid-fee
+  resolution, CSV, XLSX workbook generation and independent worksheet writers
+  are separated. `cost_report.py` and `cost_report_export.py` retain the
+  historical imports.
+- **Entity migration** (`entity_migration.py`): Handles legacy device identities separately from setup while preserving registry customizations.
+- **Account device** (`entity.py`): Supplies the same service-device metadata to electricity, gas, charging, and device sensors.
 - **Platforms**: binary_sensor, sensor and switch consume the shared coordinator data
 - **Token Management**: Automatic refresh with 50-minute intervals, robust error handling
+
+The public API schemas expose inverter and heat-pump types, but this alone does
+not establish access for a particular account or add new device functionality.
+Confirm authenticated access before implementing type-specific entities.
 
 ### Key Implementation Details
 
@@ -23,7 +64,7 @@ Current user-facing references are [README.md](README.md), [Actions and Services
 - The customer portal proxies these endpoints through separate same-origin routes. Integration code calls the upstream APIs directly and never forwards browser cookies.
 
 #### Token Management & Authentication
-- **Shared Token Strategy**: All platforms use `hass.data[DOMAIN][entry.entry_id]["coordinator"]`
+- **Shared Token Strategy**: Each config entry owns its client and coordinators in `entry.runtime_data`; its platforms use those coordinators.
 - **Auto-Refresh**: Background task refreshes tokens every 50 minutes
 - **Error Handling**: Authentication and scheduled refresh paths handle transient failures; do not assume a fixed retry count across endpoints.
 - **GraphQL Clients**: `_get_graphql_client()` for Kraken and `_get_oe_backend_graphql_client()` for OE backend operations, both using shared authentication
@@ -44,8 +85,7 @@ Base Coordinator + optional Intelligent Coordinator
 1. **Coordinator Access Pattern**:
    ```python
    # CORRECT - All platforms must use this pattern
-   data = hass.data[DOMAIN][entry.entry_id]
-   coordinator = data["coordinator"]
+   coordinator = entry.runtime_data.coordinator
 
    # WRONG - Never create separate coordinators inside platforms
    # coordinator = SeparateCoordinator(hass, client, account)

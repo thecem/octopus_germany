@@ -7,7 +7,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .queries import (
+from .graphql.meters import (
     ELECTRICITY_15MIN_READINGS_QUERY,
     ELECTRICITY_MEASUREMENTS_RANGE_QUERY,
     ELECTRICITY_METER_READINGS_QUERY,

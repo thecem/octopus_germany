@@ -37,11 +37,39 @@ and do not represent every user. The two counters measure different things.
 
 GitHub Sponsors is now available. You can support the project through
 GitHub Sponsors or Ko-fi.
+If the integration helps you, a [GitHub star](https://github.com/thecem/octopus_germany)
+is also appreciated. Thank you!
 
 **⚡ New to Octopus Energy Germany?**
 [![Octopus Energy Referral](https://img.shields.io/badge/🐙_Get_150€_as_a_new_customer-Join_Octopus_Energy-00D9FF?style=for-the-badge&logoColor=white)](https://octopusenergy.de/empfehlungen?referralCode=free-cat-744)
 
 Sign up through my referral link and receive **150 €** as a bill credit. Eligibility conditions apply.
+
+## Optional device capability check
+
+Help us understand support for heat pumps and inverters without enabling any
+new entities. In **Settings > Devices & services > Octopus Germany > Configure**,
+select the optional device check, enter your credentials and submit. The check
+uses the currently loaded accounts, even if you are changing credentials.
+
+The check makes read-only requests to both Octopus APIs, sending the account
+number and authentication needed for those requests. Responses are processed
+briefly in Home Assistant. The result contains only device types, counts, and
+allowlisted field names with non-null values; it does not retain credentials,
+account or device IDs, names, measurements or raw API errors. Counts and field
+names can still reveal information about your setup. Failed accounts mean the
+result is incomplete; an absent field does not prove lack of support.
+Each device API request times out after 15 seconds; authentication may take longer.
+
+Review the result and confirm to save it locally, or cancel to discard it.
+Nothing is automatically sent to the project. To share it voluntarily, download
+the integration diagnostics from its Home Assistant menu, review the **entire**
+file for private information, and use the
+[device capabilities issue template](https://github.com/thecem/octopus_germany/issues/new?template=device_capabilities.yml).
+If a capability or device is missing, you are welcome to tell us in an issue.
+An Octopus app screenshot is optional; remove identifying information first.
+Issues and attachments are public. To remove the locally saved report, select
+**Remove the saved device report** in the integration options and save.
 
 ## Features
 
@@ -54,6 +82,7 @@ Sign up through my referral link and receive **150 €** as a bill credit. Eligi
 - The electricity price sensor uses measurement statistics in €/kWh. Its dynamic `rates` and `unit_rate_forecast` attributes remain available live but are not stored in Recorder.
 - **Section 14a Grid Fees**: OE-reported module and current variable grid fee with standardized NT/ST/HT attributes and full rate schedule, plus a combined gross price sensor with today's tariff/Module 3 price combinations and intervals
 - **Cost Report Service**: Export a monthly or yearly daily tariff-block estimate using agreement prices and the selected network operator's API-reported module and time-valid fees; heat tariffs are supported. Not suitable for reliable dynamic-tariff billing without actual historical interval prices; forecasts are not historical prices.
+- XLSX exports with a missing contract-start grid-fee baseline are marked incomplete; affected totals remain blank until the missing value is supplied.
 - Generated smart-meter and cost-report CSVs are stored under `/config/octopus_germany/exports`; Home Assistant provides a persistent notification with a file-scoped bearer-token download link. Validity defaults to 24 hours and is configurable in integration options (1 to 168 hours); existing links retain their original expiry.
 - **Agreement History**: All agreements returned by OE, including past, active and scheduled entries, with gross/net unit prices, VAT, and net/gross monthly standing charges with validity dates in electricity price sensor attributes
 - **Multi-Ledger Support**: Electricity, Gas, Heat, and other ledger types
@@ -96,6 +125,11 @@ The integration uses two GraphQL endpoints:
 not an additional API endpoint.
 
 ## Installation
+
+### Prerequisites
+
+- Home Assistant 2026.12.2 or newer with internet access.
+- An Octopus Energy Germany account and its email address and password.
 
 ### Home Assistant Marketplace
 
@@ -170,10 +204,39 @@ IDs, and custom entity settings are retained. New entities may receive
 different default entity IDs. Check the entity registry before using an ID in
 automations or templates.
 
+When a legacy vehicle or charger entity has a duplicate UUID-based entry, both
+entries and their settings are retained because either entity ID may be used
+by an automation. A warning identifies them for manual review; the legacy entry
+is not automatically reactivated.
+
 Vehicles and charge points deleted from the Octopus app can be removed manually
 from their Home Assistant device page. Removal is allowed after a successful
 Intelligent data refresh confirms the device is no longer returned by Octopus;
 currently connected devices are protected.
+
+### Configuration options
+
+Open the integration's options from **Settings** > **Devices & Services**.
+The form requests your email address and password to validate the changes.
+
+- **Update interval**: Base account and meter polling, from 1 to 60 minutes
+  (default: 30).
+- **Intelligent update interval**: Device and dispatch polling, from 1 to 60
+  minutes (default: 3).
+- **Export download link validity**: Lifetime of new export links, from 1 to
+  168 hours (default: 24). Existing links retain their original expiry.
+
+### Supported devices and limitations
+
+Available entities depend on the account data and on the capabilities Octopus
+reports for a connected vehicle or charge point. A particular model is not
+guaranteed to support every smart-charging feature.
+
+The integration reads meter data stored by Octopus; it does not read the smart
+meter gateway's local HAN interface. Cost reports are estimates, not invoices,
+and forecasts cannot replace historical interval prices for dynamic tariffs.
+The plugged-in sensor is inferred from SmartFlex status, not a direct plug
+measurement; it is unknown while smart control is suspended.
 
 ### Polling
 
@@ -185,7 +248,8 @@ Intelligent device and dispatch entities are created only when the account expos
 
 ## Documentation
 
-To keep this start page compact, detailed documentation is split across focused pages:
+This page is the central entry point for the integration documentation. Detailed
+information is split across focused pages:
 
 - Full entities and attributes:
   - [`custom_components/octopus_germany/README.md`](custom_components/octopus_germany/README.md)
@@ -232,6 +296,10 @@ matching account; device preferences select the matching device. With multiple
 entries, an unknown or ambiguous device is rejected. A raw device UUID can
 still be used with a single loaded entry, even if it is not in current data.
 
+The integration does not provide integration-specific triggers or conditions.
+Home Assistant's standard state and numeric-state triggers and conditions can
+be used with its entities.
+
 Per-device entity IDs use the stable Octopus device UUID. Display names remain human-readable, so devices with identical names remain independently controllable.
 
 ### iMSys / SMGW HAN
@@ -246,6 +314,28 @@ Recommended split:
 - `ha-ppc-smgw-han` for direct local readings from the gateway
 
 ## Automation
+
+### Automation: Notify when a vehicle is inferred to be plugged in
+
+Create an automation under **Settings** > **Automations & scenes**. Replace the
+example entity ID with your plugged-in sensor's actual entity ID. The sensor
+is inferred from Octopus data and may become unknown when smart control is
+suspended.
+
+```yaml
+alias: Notify when the vehicle is plugged in
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.octopus_example_plugged
+    to: "on"
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Vehicle charging
+      message: Octopus reports that the vehicle is plugged in.
+```
+
+### Community examples
 
 [Octopus Intelligent Go mit EVCC](https://github.com/ha-puzzles/homeassistant-puzzlepieces/blob/main/use-cases/stromtarife/octopus-intelligent-go/README.md)
 

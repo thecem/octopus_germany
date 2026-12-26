@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 # HA 2026.10 installs its validation alias before integrations import voluptuous.
-import homeassistant  # noqa: F401
+import homeassistant
 import voluptuous as vol
 from aiohttp import ClientConnectionError, web
 from homeassistant.config_entries import ConfigEntryState
@@ -239,9 +239,9 @@ class TariffCapabilitiesTest(unittest.TestCase):
         for error in (ClientConnectionError("offline"), TimeoutError()):
             with self.subTest(error=type(error).__name__):
                 api = object.__new__(OctopusGermany)
-                api._email = "test@example.com"  # noqa: SLF001
-                api._password = "test-password"  # noqa: SLF001
-                api._token_manager = TokenManager()  # noqa: SLF001
+                api._email = "test@example.com"
+                api._password = "test-password"  # noqa: S105
+                api._token_manager = TokenManager()
                 client = Mock(execute_async=AsyncMock(side_effect=error))
                 hass = Mock()
                 entry = Mock(
@@ -345,7 +345,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
                         "custom_components.octopus_germany.lifecycle.OctopusGermany",
                         return_value=api,
                     ),
-                    self.assertRaises(ConfigEntryNotReady),  # noqa: PT027
+                    self.assertRaises(ConfigEntryNotReady),
                 ):
                     asyncio.run(async_setup_integration_entry(hass, entry))
                 hass.config_entries.async_forward_entry_setups.assert_not_awaited()
@@ -392,7 +392,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
                     "custom_components.octopus_germany.lifecycle._migrate_legacy_device_entity_ids"
                 ),
             ):
-                with self.assertRaises(ConfigEntryNotReady):  # noqa: PT027
+                with self.assertRaises(ConfigEntryNotReady):
                     await async_setup_integration_entry(hass, entry)
                 hass.config_entries.async_forward_entry_setups.assert_not_awaited()
                 assert await async_setup_integration_entry(hass, entry)
@@ -511,17 +511,17 @@ class TariffCapabilitiesTest(unittest.TestCase):
             asyncio.run(sensor.async_added_to_hass())
             coordinator.async_add_listener.assert_called_once_with(
                 sensor._handle_coordinator_update,
-                None,  # noqa: SLF001
+                None,
             )
             track_interval.assert_called_once_with(
                 sensor.hass,
-                sensor._periodic_update,  # noqa: SLF001
+                sensor._periodic_update,
                 timedelta(seconds=30),
             )
             with patch.object(sensor, "async_write_ha_state") as write_state:
                 track_interval.call_args.args[1](datetime.now(UTC))
                 write_state.assert_called_once_with()
-            sensor._call_on_remove_callbacks()  # noqa: SLF001
+            sensor._call_on_remove_callbacks()
         listener_cancel.assert_called_once_with()
         timer_cancel.assert_called_once_with()
 
@@ -569,18 +569,18 @@ class TariffCapabilitiesTest(unittest.TestCase):
             ),
             patch.object(DeviceInfo, "keys", side_effect=AssertionError("Deprecated")),
         ):
-            self.assertTrue(asyncio.run(async_setup_integration_entry(hass, entry)))  # noqa: PT009
+            self.assertTrue(asyncio.run(async_setup_integration_entry(hass, entry)))
 
-        self.assertIs(entry.runtime_data.api, api)  # noqa: PT009
-        self.assertIs(coordinator_factory.call_args.kwargs["config_entry"], entry)  # noqa: PT009
-        self.assertIs(entry.runtime_data.coordinator, coordinator)  # noqa: PT009
-        self.assertEqual(  # noqa: PT009
+        self.assertIs(entry.runtime_data.api, api)
+        self.assertIs(coordinator_factory.call_args.kwargs["config_entry"], entry)
+        self.assertIs(entry.runtime_data.coordinator, coordinator)
+        self.assertEqual(
             entry.runtime_data.account_numbers, ["account-1", "account-2"]
         )
-        self.assertIsNone(entry.runtime_data.intelligent_coordinator)  # noqa: PT009
-        self.assertEqual(registry.async_get_or_create.call_count, 2)  # noqa: PT009
+        self.assertIsNone(entry.runtime_data.intelligent_coordinator)
+        self.assertEqual(registry.async_get_or_create.call_count, 2)
         for index, account in enumerate(["account-1", "account-2"]):
-            self.assertEqual(  # noqa: PT009
+            self.assertEqual(
                 registry.async_get_or_create.call_args_list[index].kwargs,
                 {
                     "config_entry_id": "test-entry",
@@ -602,7 +602,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
             Mock(runtime_data=Mock(coordinator=first_coordinator, api=first_api)),
             Mock(runtime_data=Mock(coordinator=second_coordinator, api=second_api)),
         ]
-        self.assertEqual(  # noqa: PT009
+        self.assertEqual(
             _resolve_account_context(hass, "account-2"),
             (second_coordinator, second_api),
         )
@@ -628,7 +628,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
                 *([Mock(entry_id="entry-2")] if other_entry_loaded else []),
             ]
             hass.services.has_service.return_value = True
-            self.assertTrue(  # noqa: PT009
+            self.assertTrue(
                 await async_unload_integration_entry(hass, entry)
             )
             coordinator.async_shutdown.assert_awaited_once()
@@ -1684,7 +1684,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
         }
 
         with patch(
-            "custom_components.octopus_germany.tariff.local_now",
+            "custom_components.octopus_germany.tariffs.dynamic.local_now",
             return_value=datetime.fromisoformat("2026-01-01T00:30:00+01:00"),
         ):
             assert get_current_forecast_rate(product) == 0.2
@@ -1765,11 +1765,17 @@ class TariffCapabilitiesTest(unittest.TestCase):
         assert "device-1" in first_smart_control.unique_id
         assert "device-2" in second_smart_control.unique_id
 
-    def test_entity_id_migration_reuses_existing_id_after_duplicate_upgrade(
+    def test_entity_id_migration_keeps_both_ids_after_duplicate_upgrade(
         self,
     ) -> None:
         class FakeRegistry:
             class FakeEntity(dict):
+                name = icon = area_id = disabled_by = hidden_by = None
+                aliases = ()
+                labels = categories = options = None
+                device_class = unit_of_measurement = None
+                compat_aliases = compat_name = None
+
                 @property
                 def config_entry_id(self):
                     return self["config_entry_id"]
@@ -1837,7 +1843,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
         }
 
         with patch(
-            "custom_components.octopus_germany.lifecycle.er.async_get",
+            "custom_components.octopus_germany.entity_migration.er.async_get",
             return_value=registry,
         ):
             _migrate_legacy_device_entity_ids(
@@ -1847,14 +1853,15 @@ class TariffCapabilitiesTest(unittest.TestCase):
                 ["account"],
             )
 
-        assert list(registry.entities) == [
-            "sensor.octopus_energy_germany_account_car_status"
-        ]
+        assert set(registry.entities) == {
+            "sensor.octopus_energy_germany_account_car_status",
+            "sensor.octopus_energy_germany_account_car_status_2",
+        }
         assert (
             registry.entities["sensor.octopus_energy_germany_account_car_status"][
                 "unique_id"
             ]
-            == "octopus_account_device-1_status"
+            == "octopus_account_car_status"
         )
 
     def test_format_uk_rates_preserves_card_compatibility_shape(self) -> None:
@@ -2149,7 +2156,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
                 api.fetch_tariff_capabilities = AsyncMock(
                     return_value=TariffCapabilities()
                 )
-                api._get_graphql_client = Mock(  # noqa: SLF001
+                api._get_graphql_client = Mock(
                     return_value=Mock(execute_async=AsyncMock(side_effect=error))
                 )
                 with self.assertLogs(
@@ -2162,18 +2169,18 @@ class TariffCapabilitiesTest(unittest.TestCase):
     def test_measurement_range_backoff_starts_when_request_fails(self) -> None:
         """Start the full cooldown after even a slow request has failed."""
         api = object.__new__(OctopusGermany)
-        api._15min_retry_until = None  # noqa: SLF001
+        api._15min_retry_until = None
         api._15min_scope_retry_until = {}
         api.ensure_token = AsyncMock(return_value=True)
         client = Mock(execute_async=AsyncMock(side_effect=TimeoutError()))
-        api._get_graphql_client = Mock(return_value=client)  # noqa: SLF001
+        api._get_graphql_client = Mock(return_value=client)
         started = datetime(2026, 11, 7, 6, tzinfo=UTC)
         failed = started + timedelta(minutes=10)
         with patch(
             "custom_components.octopus_germany.api.meters.datetime", wraps=datetime
         ) as clock:
             clock.now.side_effect = [started, failed]
-            with self.assertRaises(SmartMeterFetchError):  # noqa: PT027
+            with self.assertRaises(SmartMeterFetchError):
                 asyncio.run(
                     api.fetch_electricity_measurements_range(
                         "property-test",
@@ -2570,6 +2577,40 @@ class TariffCapabilitiesTest(unittest.TestCase):
             "date": "2026-09-20",
         }
 
+    def test_optional_api_queries_only_handle_expected_request_errors(self) -> None:
+        """Keep transport failures optional without hiding programming errors."""
+        api = object.__new__(OctopusGermany)
+        api._variable_grid_fees_cache = {}
+        api.ensure_token = AsyncMock(return_value=True)
+        api.fetch_tariff_capabilities = AsyncMock(
+            return_value=TariffCapabilities(has_intelligent_dispatches=True)
+        )
+        client = Mock(execute_async=AsyncMock())
+        api._get_graphql_client = Mock(return_value=client)
+        api._get_oe_backend_graphql_client = Mock(return_value=client)
+        calls = (
+            lambda: api.fetch_agreement_standing_charges("account-1"),
+            lambda: api.fetch_intelligent_data("account-1"),
+            lambda: api.fetch_variable_grid_fees(
+                "account-1", "operator-1", date(2026, 9, 20)
+            ),
+        )
+
+        for call in calls:
+            for error in (
+                ClientConnectionError(),
+                TimeoutError(),
+                json.JSONDecodeError("invalid", "", 0),
+                UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"),
+            ):
+                with self.subTest(call=call, error=type(error).__name__):
+                    client.execute_async.side_effect = error
+                    assert asyncio.run(call()) is None
+            with self.subTest(call=call, error="unexpected"):
+                client.execute_async.side_effect = RuntimeError("unexpected failure")
+                with self.assertRaisesRegex(RuntimeError, "unexpected failure"):
+                    asyncio.run(call())
+
     def test_variable_grid_fees_normalize_and_select_local_rate(self) -> None:
         grid_fees = normalize_variable_grid_fees(
             {
@@ -2846,7 +2887,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
 
         assert sensor.suggested_display_precision == 8
         with patch(
-            "custom_components.octopus_germany.entities.electricity.local_now",
+            "custom_components.octopus_germany.electricity.sensors.local_now",
             return_value=datetime.fromisoformat("2026-09-20T18:00:00+02:00"),
         ):
             assert round(sensor.native_value, 6) == 0.354382
@@ -2883,7 +2924,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
             ]
 
         with patch(
-            "custom_components.octopus_germany.entities.electricity.local_now",
+            "custom_components.octopus_germany.electricity.sensors.local_now",
             return_value=datetime.fromisoformat("2026-09-20T12:00:00+02:00"),
         ):
             assert round(sensor.native_value, 6) == 0.24871
@@ -2920,7 +2961,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
         sensor = OctopusCombinedElectricityPriceSensor("account-1", coordinator)
 
         with patch(
-            "custom_components.octopus_germany.entities.electricity.local_now",
+            "custom_components.octopus_germany.electricity.sensors.local_now",
             return_value=datetime.fromisoformat("2026-09-20T18:00:00+02:00"),
         ):
             assert sensor.native_value is None
@@ -3501,7 +3542,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
             }
         }
         with patch(
-            "custom_components.octopus_germany.entities.electricity.is_product_current",
+            "custom_components.octopus_germany.electricity.sensors.is_product_current",
             side_effect=lambda product: product.get("code") == "TOU",
         ):
             sensor = OctopusElectricityPriceSensor("account-1", coordinator)
@@ -3923,6 +3964,13 @@ class TariffCapabilitiesTest(unittest.TestCase):
             loaded = load_grid_fee_schedule(
                 schedule_path, "example-vnb", 2026, "Europe/Berlin"
             )
+            periods = schedule["grid_operators"][0]["years"][0]["schedules"]
+            periods[1]["valid_from"] = "2026-06-30"
+            schedule_path.write_text(json.dumps(schedule), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cannot overlap"):
+                load_grid_fee_schedule(
+                    schedule_path, "example-vnb", 2026, "Europe/Berlin"
+                )
 
         self.assertIsNotNone(loaded)
         assert loaded is not None
@@ -4277,7 +4325,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
                 hass = Mock(data={})
                 hass.config.config_dir = directory
                 view = OctopusExportDownloadView(hass, Path(directory))
-                token = "valid-token"
+                token = "valid-token"  # noqa: S105
                 view._download_tokens[filename] = (
                     token,
                     datetime.now(UTC) + timedelta(days=1),
@@ -4356,7 +4404,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
         )
 
         with patch(
-            "custom_components.octopus_germany.entities.electricity.is_product_current",
+            "custom_components.octopus_germany.electricity.sensors.is_product_current",
             return_value=False,
         ):
             sensor = OctopusElectricityPriceSensor("account-1", coordinator)

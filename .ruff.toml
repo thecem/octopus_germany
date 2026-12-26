@@ -18,6 +18,10 @@ ignore = [
 [lint.flake8-pytest-style]
 fixture-parentheses = false
 
+[lint.per-file-ignores]
+# Tests intentionally exercise internals and use pytest or unittest assertions.
+"tests/**/*.py" = ["D102", "D103", "PLR2004", "PT009", "PT027", "S101", "SLF001"]
+
 [lint.pyupgrade]
 keep-runtime-typing = true
 

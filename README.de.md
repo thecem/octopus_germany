@@ -35,10 +35,41 @@ und erfassen nicht alle Nutzer. Beide Zaehler messen unterschiedliche Dinge.
 
 GitHub Sponsors ist jetzt freigeschaltet. Du kannst das Projekt ueber
 GitHub Sponsors oder Ko-fi unterstuetzen.
+Wenn dir die Integration hilft, freuen wir uns auch ueber einen
+[GitHub-Stern](https://github.com/thecem/octopus_germany). Vielen Dank!
 
 ## Freund*innen werben
 
 Wenn du über [meinen Empfehlungslink](https://octopusenergy.de/empfehlungen?referralCode=free-cat-744) zu Octopus Energy wechselst, erhältst du **150 €** als Rechnungsgutschrift. Es gelten die Teilnahmebedingungen von Octopus Energy.
+
+## Freiwillige Geraetepruefung
+
+Hilf uns, die Unterstuetzung fuer Waermepumpen und Wechselrichter zu verstehen,
+ohne neue Entitaeten anzulegen. Unter **Einstellungen > Geraete & Dienste >
+Octopus Germany > Konfigurieren** die optionale Geraetepruefung auswaehlen,
+Zugangsdaten eingeben und absenden. Geprueft werden die aktuell geladenen Konten,
+auch wenn gleichzeitig Zugangsdaten geaendert werden.
+
+Die Pruefung fragt beide Octopus-APIs nur lesend ab und uebermittelt dafuer die
+erforderliche Kontonummer und Anmeldung an Octopus. Antworten werden kurzzeitig
+in Home Assistant verarbeitet. Der Bericht enthaelt ausschliesslich Geraetetypen,
+Anzahlen und freigegebene Feldnamen mit vorhandenen Werten; Zugangsdaten,
+Konto- oder Geraete-IDs, Namen, Messwerte und rohe API-Fehler werden nicht
+gespeichert. Technische Angaben koennen dennoch Rueckschluesse auf deine
+Ausstattung erlauben. Fehlgeschlagene Konten bedeuten einen unvollstaendigen
+Bericht; ein fehlendes Feld belegt nicht, dass es nicht unterstuetzt wird.
+Jede Geraete-API-Abfrage endet nach 15 Sekunden; die Anmeldung kann laenger dauern.
+
+Pruefe das Ergebnis und bestaetige zum lokalen Speichern oder brich zum
+Verwerfen ab. Es wird nichts automatisch an das Projekt uebermittelt. Zum
+freiwilligen Teilen lade die Diagnose im Home-Assistant-Menue der Integration
+herunter, pruefe die **gesamte** Datei auf private Angaben und nutze die
+[Issue-Vorlage fuer Geraetefaehigkeiten](https://github.com/thecem/octopus_germany/issues/new?template=device_capabilities.yml).
+Falls ein Geraet oder eine Funktion fehlt, teile uns das gerne in einem Issue mit.
+Ein Screenshot aus der Octopus-App ist optional; bitte vorher alle
+identifizierenden Angaben entfernen. Issues und Anhaenge sind oeffentlich.
+Zum Entfernen des lokalen Berichts in den Integrationsoptionen
+**Gespeicherten Geraetebericht loeschen** auswaehlen und speichern.
 
 ## Funktionsumfang
 
@@ -75,6 +106,11 @@ erhalten. Neue Entitaeten koennen andere Standard-Entity-IDs erhalten. IDs in
 Automationen und Templates in der Entity-Registry pruefen.
 
 ## Installation
+
+### Voraussetzungen
+
+- Home Assistant 2026.12.2 oder neuer und eine Internetverbindung.
+- Ein Konto bei Octopus Energy Germany mit E-Mail-Adresse und Passwort.
 
 ### Home Assistant Marketplace
 
@@ -154,6 +190,36 @@ manuell auf ihrer Home-Assistant-Geraeteseite entfernt werden. Das ist moeglich,
 sobald ein erfolgreicher Intelligent-Datenabruf bestaetigt, dass Octopus das
 Geraet nicht mehr liefert. Noch verbundene Geraete sind vor dem Entfernen
 geschuetzt.
+
+Bei einem UUID-basierten Doppeleintrag bleiben beide alten und neuen
+Fahrzeug- oder Ladepunkt-Entitaeten mit ihren Einstellungen erhalten, da beide
+Entity-IDs in Automationen verwendet werden koennen. Ein Warnhinweis nennt die
+Eintraege zur manuellen Pruefung; der alte Eintrag wird nicht automatisch
+reaktiviert.
+
+### Optionen und Einschraenkungen
+
+Die Optionen unter **Einstellungen** > **Geraete und Dienste** erfordern zur
+Pruefung erneut E-Mail-Adresse und Passwort:
+
+- **Aktualisierungsintervall** fuer Konten und Zaehler: 1 bis 60 Minuten, standardmaessig 30.
+- **Intelligent-Aktualisierungsintervall** fuer Geraete und Ladeplaene: 1 bis 60 Minuten, standardmaessig 3.
+- **Gueltigkeit der Export-Downloadlinks**: 1 bis 168 Stunden, standardmaessig 24. Bestehende Links behalten ihre bisherige Gueltigkeit.
+
+Welche Entitaeten verfuegbar sind, haengt vom Konto und den von Octopus
+gemeldeten Geraetefaehigkeiten ab. Die Integration liest bei Octopus
+gespeicherte Messdaten, nicht die lokale HAN-Schnittstelle. Kostenberichte
+sind Schaetzungen; Prognosen ersetzen keine historischen Intervallpreise.
+Der Angeschlossen-Sensor wird aus dem SmartFlex-Status abgeleitet und kann bei
+pausierter Smart-Steuerung unbekannt sein.
+
+Die Integration bietet keine eigenen Ausloeser oder Bedingungen. Fuer ihre
+Entitaeten koennen die normalen Zustands- und Zahlenwert-Ausloeser und
+-Bedingungen von Home Assistant verwendet werden.
+
+Fehlt im XLSX-Kostenbericht der Netz-Basiswert zum Vertragsstart, wird der
+Bericht als unvollstaendig markiert und betroffene Summen bleiben leer, bis der
+Wert ergaenzt wird.
 
 ## Dokumentation
 

@@ -1,5 +1,6 @@
 """Config flow for Octopus Germany integration."""
 
+import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,13 @@ from homeassistant.helpers.selector import (
 )
 
 from .api.accounts import AccountDiscoveryError
+from .api.device_probe import (
+    DEVICE_PROBE_OPTION,
+    DEVICE_PROBE_REMOVE,
+    DEVICE_PROBE_REQUEST,
+    DeviceProbeError,
+    async_probe_devices,
+)
 from .const import (
     CONF_EMAIL,
     CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS,
@@ -55,32 +63,36 @@ def build_options_schema(
     current_interval: object,
     current_intelligent_interval: object,
     current_download_token_ttl_hours: object = DEFAULT_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
+    *,
+    has_device_report: bool = False,
 ) -> vol.Schema:
     """Build the options schema with backwards-compatible defaults."""
-    return vol.Schema(
-        {
-            vol.Required(CONF_EMAIL, default=current_email): _EMAIL_SELECTOR,
-            vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
-            vol.Required(
-                CONF_UPDATE_INTERVAL,
-                default=current_interval,
-            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
-            vol.Required(
-                CONF_INTELLIGENT_UPDATE_INTERVAL,
-                default=current_intelligent_interval,
-            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
-            vol.Required(
-                CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS,
-                default=current_download_token_ttl_hours,
-            ): vol.All(
-                vol.Coerce(int),
-                vol.Range(
-                    min=MIN_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
-                    max=MAX_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
-                ),
+    fields = {
+        vol.Required(CONF_EMAIL, default=current_email): _EMAIL_SELECTOR,
+        vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
+        vol.Required(
+            CONF_UPDATE_INTERVAL,
+            default=current_interval,
+        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
+        vol.Required(
+            CONF_INTELLIGENT_UPDATE_INTERVAL,
+            default=current_intelligent_interval,
+        ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
+        vol.Required(
+            CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS,
+            default=current_download_token_ttl_hours,
+        ): vol.All(
+            vol.Coerce(int),
+            vol.Range(
+                min=MIN_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
+                max=MAX_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
             ),
-        }
-    )
+        ),
+        vol.Optional(DEVICE_PROBE_REQUEST, default=False): bool,
+    }
+    if has_device_report:
+        fields[vol.Optional(DEVICE_PROBE_REMOVE, default=False)] = bool
+    return vol.Schema(fields)
 
 
 async def validate_credentials(
@@ -237,6 +249,10 @@ class OctopusGermanyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class OctopusGermanyOptionsFlow(config_entries.OptionsFlow):
     """Handle an options flow for Octopus Germany."""
 
+    _pending_entry_data: dict
+    _pending_options: dict
+    _pending_title: str
+
     async def async_step_init(self, user_input: dict | None = None) -> ConfigFlowResult:
         """Manage the options."""
         errors = {}
@@ -264,23 +280,41 @@ class OctopusGermanyOptionsFlow(config_entries.OptionsFlow):
                 if account_data:
                     new_data["account_data"] = account_data
 
-                # Update the entry
-                self.hass.config_entries.async_update_entry(
-                    self.config_entry, data=new_data, title=f"Octopus Germany ({email})"
-                )
-
-                return self.async_create_entry(
-                    title="",
-                    data={
-                        CONF_UPDATE_INTERVAL: user_input[CONF_UPDATE_INTERVAL],
-                        CONF_INTELLIGENT_UPDATE_INTERVAL: user_input[
-                            CONF_INTELLIGENT_UPDATE_INTERVAL
-                        ],
-                        CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS: user_input[
-                            CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS
-                        ],
-                    },
-                )
+                options = {
+                    CONF_UPDATE_INTERVAL: user_input[CONF_UPDATE_INTERVAL],
+                    CONF_INTELLIGENT_UPDATE_INTERVAL: user_input[
+                        CONF_INTELLIGENT_UPDATE_INTERVAL
+                    ],
+                    CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS: user_input[
+                        CONF_EXPORT_DOWNLOAD_LINK_VALIDITY_HOURS
+                    ],
+                }
+                remove_report = user_input.get(DEVICE_PROBE_REMOVE, False)
+                check_devices = user_input.get(DEVICE_PROBE_REQUEST, False)
+                if (
+                    DEVICE_PROBE_OPTION in self.config_entry.options
+                    and not remove_report
+                ):
+                    options[DEVICE_PROBE_OPTION] = self.config_entry.options[
+                        DEVICE_PROBE_OPTION
+                    ]
+                if remove_report and check_devices:
+                    errors["base"] = "device_check_conflict"
+                elif check_devices:
+                    check_error = await self._async_prepare_device_report(
+                        new_data, options, email
+                    )
+                    if check_error:
+                        errors["base"] = check_error
+                    else:
+                        return await self.async_step_device_report()
+                else:
+                    self.hass.config_entries.async_update_entry(
+                        self.config_entry,
+                        data=new_data,
+                        title=f"Octopus Germany ({email})",
+                    )
+                    return self.async_create_entry(title="", data=options)
 
             elif error:
                 errors["base"] = error
@@ -309,6 +343,46 @@ class OctopusGermanyOptionsFlow(config_entries.OptionsFlow):
                 current_interval,
                 current_intelligent_interval,
                 current_download_token_ttl_hours,
+                has_device_report=DEVICE_PROBE_OPTION in self.config_entry.options,
             ),
             errors=errors,
+        )
+
+    async def _async_prepare_device_report(
+        self, new_data: dict, options: dict, email: str
+    ) -> str | None:
+        """Check the loaded accounts without saving options before confirmation."""
+        runtime = getattr(self.config_entry, "runtime_data", None)
+        if runtime is None:
+            return "device_check_unavailable"
+        try:
+            report = await async_probe_devices(runtime.api, runtime.account_numbers)
+        except DeviceProbeError:
+            return "device_check_failed"
+        self._pending_entry_data = new_data
+        self._pending_title = f"Octopus Germany ({email})"
+        self._pending_options = {**options, DEVICE_PROBE_OPTION: report}
+        return None
+
+    async def async_step_device_report(
+        self, user_input: dict | None = None
+    ) -> ConfigFlowResult:
+        """Show the anonymous report and save it only after confirmation."""
+        if user_input is not None:
+            self.hass.config_entries.async_update_entry(
+                self.config_entry,
+                data=self._pending_entry_data,
+                title=self._pending_title,
+            )
+            return self.async_create_entry(title="", data=self._pending_options)
+        return self.async_show_form(
+            step_id="device_report",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "report": json.dumps(
+                    self._pending_options[DEVICE_PROBE_OPTION],
+                    indent=2,
+                    sort_keys=True,
+                )
+            },
         )

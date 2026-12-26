@@ -2,7 +2,7 @@
 
 # Mock fixtures intentionally mirror the production callback signatures.
 # ruff: noqa: ANN001, ANN002, ANN201, ANN202, ARG001, ARG002, ARG005
-# ruff: noqa: C408, D101, D102, D103, INP001, PT009, PT027, SIM117, SLF001
+# ruff: noqa: C408, D101, INP001, SIM117
 
 import asyncio
 import tempfile
@@ -520,6 +520,7 @@ class ImporterTests(unittest.IsolatedAsyncioTestCase):
     async def test_diagnostics_exclude_credentials_and_raw_readings(self):
         entry = types.SimpleNamespace(
             entry_id="entry",
+            options={},
             runtime_data=types.SimpleNamespace(statistics_reconciler=self.importer),
         )
         await self.importer.async_run(NOW)

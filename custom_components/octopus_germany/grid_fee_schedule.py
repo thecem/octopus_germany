@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -91,7 +92,7 @@ def load_grid_fee_schedule(
         parsed_periods,
         key=lambda period: period["valid_from"] or date(year, 1, 1),
     )
-    for previous, current in zip(ordered_periods, ordered_periods[1:]):
+    for previous, current in pairwise(ordered_periods):
         if previous["valid_to"] is None or current["valid_from"] is None:
             raise ValueError("multiple schedules require valid_from and valid_to")
         if previous["valid_to"] > current["valid_from"]:

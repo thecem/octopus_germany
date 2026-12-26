@@ -10,8 +10,8 @@ import pytest
 from homeassistant.core import ServiceCall, ServiceRegistry, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 
-from custom_components.octopus_germany.binary_sensor import OctopusPluggedInBinarySensor
 from custom_components.octopus_germany import async_setup
+from custom_components.octopus_germany.binary_sensor import OctopusPluggedInBinarySensor
 from custom_components.octopus_germany.const import DOMAIN
 from custom_components.octopus_germany.octopus_germany import OctopusGermany
 from custom_components.octopus_germany.service_handlers import (
@@ -43,7 +43,7 @@ class DevicePreferencesTest(unittest.TestCase):
                 return_value={"data": {"setDevicePreferences": {"id": DEVICE_ID}}}
             )
         )
-        self.api._get_graphql_client = Mock(return_value=self.client)  # noqa: SLF001
+        self.api._get_graphql_client = Mock(return_value=self.client)
 
     def test_all_weekday_targets_are_strings(self) -> None:
         for percentage in (20, 90, 100):
@@ -123,7 +123,7 @@ class DevicePreferencesTest(unittest.TestCase):
         )
 
         assert sensor.device_class.value == "plug"
-        assert sensor.device_info["identifiers"] == {(DOMAIN, f"device_{DEVICE_ID}")}
+        assert sensor.device_info.identifiers == {(DOMAIN, f"device_{DEVICE_ID}")}
 
     def test_preserves_legacy_octopus_device_id(self) -> None:
         device_registry = Mock()
@@ -236,7 +236,7 @@ def test_actions_register_before_entries_and_restore_export_links() -> None:
             Path("/config").joinpath(*parts)
         )
         hass.config_entries.async_loaded_entries.return_value = []
-        token = "example-token"
+        token = "example-token"  # noqa: S105
         stored = {
             "old.csv": {
                 "token": token,
@@ -266,7 +266,7 @@ def test_actions_register_before_entries_and_restore_export_links() -> None:
             == SupportsResponse.ONLY
         )
         view = hass.http.register_view.call_args.args[0]
-        assert view._has_valid_download_token("old.csv", token)  # noqa: SLF001
+        assert view._has_valid_download_token("old.csv", token)
 
         payloads = {
             "set_device_preferences": {

@@ -1,0 +1,39 @@
+name: Heat pump or inverter capabilities
+description: Voluntarily help us understand device support
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve support for heat pumps and inverters!
+        Sharing is voluntary and reports here are public.
+
+        Run the optional device check in the integration options and review the
+        result before sharing it. It contains device types, counts and available
+        field names, but no account or device IDs, names or measurement values.
+        These technical details can still reveal information about your setup.
+        See the [device check and privacy documentation](https://github.com/thecem/octopus_germany/blob/main/README.md#optional-device-capability-check).
+
+        Please never post passwords, tokens, account numbers, device IDs,
+        addresses, names or readings. Review the entire diagnostics file and
+        remove private information before uploading it. Screenshots from the
+        Octopus app are optional; hide all personal and device-identifying data.
+  - type: dropdown
+    id: device_type
+    attributes:
+      label: Device type
+      options:
+        - Heat pump
+        - Inverter or battery
+        - Both
+        - Other or unsure
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Device check result
+      description: Paste the reviewed device capability report or attach a reviewed diagnostics file.
+      render: json
+  - type: textarea
+    id: app
+    attributes:
+      label: Optional app screenshot or description
+      description: Describe what the app shows or attach a screenshot after removing private information.

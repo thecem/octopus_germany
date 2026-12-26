@@ -1,6 +1,6 @@
 """Tests for credential validation without affecting a running integration."""
 
-# ruff: noqa: INP001, PLR2004, S101
+# ruff: noqa: INP001
 
 import asyncio
 import json
@@ -23,9 +23,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import frame
 from homeassistant.helpers.selector import TextSelector
+from homeassistant.helpers.translation import recursive_flatten
 
 import custom_components.octopus_germany as integration_component
 from custom_components.octopus_germany.api.auth import TokenManager
+from custom_components.octopus_germany.api.device_probe import (
+    DEVICE_PROBE_OPTION,
+    DEVICE_PROBE_REMOVE,
+    DEVICE_PROBE_REQUEST,
+    DeviceProbeError,
+)
 from custom_components.octopus_germany.config_flow import (
     OctopusGermanyConfigFlow,
     OctopusGermanyOptionsFlow,
@@ -76,13 +83,13 @@ def test_running_clients_own_and_stop_their_refresh_tasks() -> None:
         first = OctopusGermany("test@example.com", "sample")
         second = OctopusGermany("test@example.com", "sample")
         await asyncio.sleep(0)
-        first_manager = first._token_manager  # noqa: SLF001
-        second_manager = second._token_manager  # noqa: SLF001
+        first_manager = first._token_manager
+        second_manager = second._token_manager
         assert first_manager is not second_manager
         first_manager.set_token("example-token", datetime.now(UTC).timestamp() + 3600)
         assert second_manager.token is None
-        first_task = first_manager._refresh_task  # noqa: SLF001
-        second_task = second_manager._refresh_task  # noqa: SLF001
+        first_task = first_manager._refresh_task
+        second_task = second_manager._refresh_task
         assert first_task is not None
         assert not first_task.done()
         assert second_task is not None
@@ -100,11 +107,11 @@ def test_shutdown_before_refresh_task_starts() -> None:
 
     async def exercise() -> None:
         api = OctopusGermany("test@example.com", "sample")
-        task = api._token_manager._refresh_task  # noqa: SLF001
+        task = api._token_manager._refresh_task
         assert task is not None
         await api.async_shutdown()
         assert task.done()
-        assert api._token_manager.token is None  # noqa: SLF001
+        assert api._token_manager.token is None
         await api.async_shutdown()
 
     asyncio.run(exercise())
@@ -141,7 +148,7 @@ def test_cancelled_shutdown_propagates_and_clears_token() -> None:
             with pytest.raises(asyncio.CancelledError):
                 await shutdown
         assert manager.token is None
-        assert manager._refresh_callback is None  # noqa: SLF001
+        assert manager._refresh_callback is None
 
     asyncio.run(exercise())
 
@@ -159,12 +166,12 @@ def test_shutdown_surfaces_refresh_task_failure() -> None:
             raise RuntimeError(message)
 
         task = asyncio.create_task(fail())
-        manager._refresh_task = task  # noqa: SLF001
+        manager._refresh_task = task
         await asyncio.wait({task})
         with pytest.raises(RuntimeError, match="unexpected refresh failure"):
             await manager.stop_auto_refresh()
         assert manager.token is None
-        assert manager._refresh_callback is None  # noqa: SLF001
+        assert manager._refresh_callback is None
 
     asyncio.run(exercise())
 
@@ -199,7 +206,7 @@ def test_entry_lifecycle_stops_token_refresh(
                 entry.supports_unload = True
                 entry.supports_remove_device = True
                 api = OctopusGermany("test@example.com", "sample")
-                refresh_task = api._token_manager._refresh_task  # noqa: SLF001
+                refresh_task = api._token_manager._refresh_task
                 assert refresh_task is not None
                 coordinator = Mock(
                     data={},
@@ -281,12 +288,12 @@ def test_entry_lifecycle_stops_token_refresh(
                             ) is unload_succeeds
                         if not unload_succeeds:
                             assert not refresh_task.done()
-                            await entry._async_process_on_unload(hass)  # noqa: SLF001
+                            await entry._async_process_on_unload(hass)
                     elif not cancel_setup:
                         assert entry.state is ConfigEntryState.SETUP_RETRY
                         entry.async_cancel_retry_setup()
                     assert refresh_task.done()
-                    assert api._token_manager._refresh_task is None  # noqa: SLF001
+                    assert api._token_manager._refresh_task is None
 
     asyncio.run(exercise())
 
@@ -309,12 +316,12 @@ def test_credential_validation_does_not_reuse_or_replace_active_token(
 
     async def exercise() -> None:
         active = OctopusGermany("test@example.com", "original-password")
-        manager = active._token_manager  # noqa: SLF001
+        manager = active._token_manager
         example_token = "example-token"  # noqa: S105
         manager.set_token(
             example_token, (datetime.now(UTC) + timedelta(hours=2)).timestamp()
         )
-        callback = manager._refresh_callback  # noqa: SLF001
+        callback = manager._refresh_callback
         execute = AsyncMock()
         if isinstance(failure, Exception):
             execute.side_effect = failure
@@ -337,7 +344,7 @@ def test_credential_validation_does_not_reuse_or_replace_active_token(
             assert result == (False, expected_error, None)
             assert client.execute_async.await_count == 5
             assert manager.token == example_token
-            assert manager._refresh_callback is callback  # noqa: SLF001
+            assert manager._refresh_callback is callback
         await active.async_shutdown()
 
     asyncio.run(exercise())
@@ -1009,3 +1016,123 @@ def test_reconfigure_without_entry_id_rejects_ambiguous_entries() -> None:
         assert result.get("reason") == "reconfigure_failed"
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("outcome", ["unavailable", "failed", "cancel", "confirm"])
+def test_optional_device_check_flow(tmp_path: Path, outcome: str) -> None:
+    """The check is opt-in, reviewable, and does not save before confirmation."""
+
+    async def exercise() -> None:
+        credentials = {"email": "test@example.com", "password": "sample"}
+        options = {
+            "update_interval": 15,
+            "intelligent_update_interval": 5,
+            "export_download_link_validity_hours": 48,
+        }
+        source = {
+            "successful_accounts": 1,
+            "failed_accounts": 0,
+            "device_types": {},
+            "available_fields": [],
+        }
+        report = {"version": 1, "kraken": source, "oe_backend": source}
+        probe = AsyncMock(
+            side_effect=DeviceProbeError() if outcome == "failed" else None,
+            return_value=report,
+        )
+        with (
+            patch(
+                "custom_components.octopus_germany.config_flow.validate_credentials",
+                new=AsyncMock(return_value=(True, None, {"number": "A-EXAMPLE"})),
+            ),
+            patch(
+                "custom_components.octopus_germany.config_flow.async_probe_devices",
+                new=probe,
+            ),
+        ):
+            async with config_flow_hass(tmp_path) as hass:
+                flows = hass.config_entries.flow
+                form = await flows.async_init(DOMAIN, context={"source": SOURCE_USER})
+                entry = (await flows.async_configure(form["flow_id"], credentials))[
+                    "result"
+                ]
+                if outcome != "unavailable":
+                    entry.runtime_data = Mock(api=Mock(), account_numbers=["A-EXAMPLE"])
+                manager = hass.config_entries.options
+                form = await manager.async_init(entry.entry_id)
+                initial_fields = {key.schema for key in form["data_schema"].schema}
+                assert DEVICE_PROBE_REQUEST in initial_fields
+                assert DEVICE_PROBE_REMOVE not in initial_fields
+                result = await manager.async_configure(
+                    form["flow_id"],
+                    credentials | options | {DEVICE_PROBE_REQUEST: True},
+                )
+                assert result["type"] is FlowResultType.FORM
+                assert not entry.options
+                if outcome in {"unavailable", "failed"}:
+                    assert result["errors"] == {
+                        "base": (
+                            "device_check_unavailable"
+                            if outcome == "unavailable"
+                            else "device_check_failed"
+                        )
+                    }
+                    return
+
+                assert result["step_id"] == "device_report"
+                assert (
+                    json.loads(result["description_placeholders"]["report"]) == report
+                )
+                if outcome == "cancel":
+                    manager.async_abort(form["flow_id"])
+                    assert not entry.options
+                    return
+                result = await manager.async_configure(form["flow_id"], {})
+                assert result["type"] is FlowResultType.CREATE_ENTRY
+                assert entry.options[DEVICE_PROBE_OPTION] == report
+
+                form = await manager.async_init(entry.entry_id)
+                saved_fields = {key.schema for key in form["data_schema"].schema}
+                assert DEVICE_PROBE_REMOVE in saved_fields
+                await manager.async_configure(form["flow_id"], credentials | options)
+                assert entry.options[DEVICE_PROBE_OPTION] == report
+                assert probe.await_count == 1
+
+                form = await manager.async_init(entry.entry_id)
+                result = await manager.async_configure(
+                    form["flow_id"],
+                    credentials
+                    | options
+                    | {DEVICE_PROBE_REQUEST: True, DEVICE_PROBE_REMOVE: True},
+                )
+                assert result["errors"] == {"base": "device_check_conflict"}
+                assert entry.options[DEVICE_PROBE_OPTION] == report
+                result = await manager.async_configure(
+                    form["flow_id"],
+                    credentials | options | {DEVICE_PROBE_REMOVE: True},
+                )
+                assert result["type"] is FlowResultType.CREATE_ENTRY
+                assert DEVICE_PROBE_OPTION not in entry.options
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_device_check_has_localized_labels_and_descriptions(language: str) -> None:
+    """Home Assistant can resolve each option label and its helper text."""
+    path = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / DOMAIN
+        / "translations"
+        / f"{language}.json"
+    )
+    translations = json.loads(path.read_text(encoding="utf-8"))
+    resources = recursive_flatten("", translations["options"]["step"]["init"])
+    for key in (DEVICE_PROBE_REQUEST, DEVICE_PROBE_REMOVE):
+        assert resources[f"data.{key}"] != key
+        assert resources[f"data_description.{key}"]
+    assert ("dokumentation" if language == "de" else "documentation") in resources[
+        f"data_description.{DEVICE_PROBE_REQUEST}"
+    ].lower()
+    assert "https://github.com/" in resources["description"]

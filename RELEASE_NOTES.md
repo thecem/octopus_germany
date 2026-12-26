@@ -1,5 +1,38 @@
 # Release Notes
 
+## Version 0.0.212 (2026-12-26)
+
+### Features
+
+- Add an optional, read-only heat pump and inverter capability check with a
+  reviewable, locally saved report and a voluntary GitHub issue template.
+  No report is sent automatically; saved reports can be removed in options.
+  Each device API request times out after 15 seconds.
+- Show a monthly tariff and standing-charge subtotal in XLSX cost reports,
+  before the separate network adjustment and grouped Module 1/3 effects.
+  Highlight the network-cost breakdown and its signed Module 3 result, and
+  label §14a savings and possible additional costs explicitly.
+
+### Fixes
+
+- Preserve both entity IDs and their settings when a legacy vehicle or charger
+  entity has a duplicate UUID-based entry. Log a warning for manual review rather
+  than deleting either entry; the legacy entry is not automatically reactivated.
+- Generate an incomplete XLSX report instead of failing when the contract-start
+  grid-fee baseline is missing.
+- Avoid treating unexpected programming errors in optional standing-charge,
+  Intelligent and grid-fee requests as ordinary network failures.
+
+### Maintenance
+
+- Group GraphQL queries and dynamic tariff helpers by functionality while
+  retaining existing imports, and improve the integration documentation.
+- Organize existing electricity, gas and SmartFlex sensors by domain, and
+  separate report calculations, measurement and grid-fee processing, CSV and
+  XLSX worksheet exports.
+- Align Ruff's test-only rules with the project's pytest and unittest practices
+  and enforce selected correctness and reliability rules in CI.
+
 ## Version 0.0.211 (2026-12-26)
 
 ### Fixes

@@ -1,6 +1,6 @@
 """Regression coverage for Marketplace release-asset packaging."""
 
-# ruff: noqa: INP001, S101, S603, S607
+# ruff: noqa: INP001, S603, S607
 
 import json
 import os

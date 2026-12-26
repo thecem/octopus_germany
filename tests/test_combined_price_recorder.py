@@ -1,13 +1,15 @@
 """Regression coverage for combined-price forecasts and Recorder serialization."""
 
-# ruff: noqa: INP001, PT009, S101
+from __future__ import annotations
 
+# ruff: noqa: INP001
 import asyncio
 import json
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path  # noqa: TC003
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 from unittest.mock import Mock, patch
 
 import homeassistant  # noqa: F401
@@ -32,6 +34,166 @@ from custom_components.octopus_germany.entities.electricity import (
     OctopusVariableGridFeeSensor,
 )
 from custom_components.octopus_germany.entities.gas import OctopusGasBalanceSensor
+from custom_components.octopus_germany.entity_migration import (
+    migrate_legacy_device_entity_ids,
+)
+
+if TYPE_CHECKING:
+    import pytest
+
+
+def test_entity_module_compatibility_imports() -> None:
+    """Keep legacy entity class imports bound to the same implementations."""
+    from custom_components.octopus_germany.electricity import sensors as electricity
+    from custom_components.octopus_germany.entities import (
+        devices as old_devices,
+    )
+    from custom_components.octopus_germany.entities import (
+        electricity as old_electricity,
+    )
+    from custom_components.octopus_germany.entities import gas as old_gas
+    from custom_components.octopus_germany.entities.charging import (
+        OctopusSmartChargingSessionsSensor,
+    )
+    from custom_components.octopus_germany.gas import sensors as gas
+    from custom_components.octopus_germany.smartflex import devices, sessions
+
+    for old_module, new_module in (
+        (old_electricity, electricity),
+        (old_gas, gas),
+        (old_devices, devices),
+    ):
+        for name in old_module.__all__:
+            assert getattr(old_module, name) is getattr(new_module, name)
+    assert (
+        OctopusSmartChargingSessionsSensor
+        is sessions.OctopusSmartChargingSessionsSensor
+    )
+
+
+def test_device_identity_migration_preserves_legacy_customizations(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Keep both entity IDs and their settings when a UUID duplicate exists."""
+
+    async def exercise() -> None:
+        hass = HomeAssistant(str(tmp_path))
+        hass.config_entries = ConfigEntries(hass, {})
+        await hass.config_entries.async_initialize()
+        dr.async_setup(hass)
+        await dr.async_load(hass, load_empty=True)
+        await er.async_load(hass, load_empty=True)
+        registry = er.async_get(hass)
+        entry = ConfigEntry(
+            domain="octopus_germany",
+            title="Example",
+            data={},
+            options={},
+            source=SOURCE_USER,
+            version=1,
+            minor_version=1,
+            unique_id="example",
+            discovery_keys=MappingProxyType({}),
+            subentries_data=None,
+        )
+        try:
+            with patch.object(
+                hass.config_entries, "async_get_entry", return_value=entry
+            ):
+                legacy = registry.async_get_or_create(
+                    "sensor",
+                    "octopus_germany",
+                    "octopus_account_car_soc",
+                    config_entry=entry,
+                    suggested_object_id="custom_vehicle_battery",
+                )
+                legacy = registry.async_update_entity(
+                    legacy.entity_id,
+                    name="My battery",
+                    icon="mdi:star",
+                    disabled_by=er.RegistryEntryDisabler.USER,
+                )
+                original_id = legacy.entity_id
+                duplicate = registry.async_get_or_create(
+                    "sensor",
+                    "octopus_germany",
+                    "octopus_account_device-1_soc",
+                    config_entry=entry,
+                    suggested_object_id="duplicate_vehicle_battery",
+                )
+                duplicate = registry.async_update_entity(
+                    duplicate.entity_id, new_entity_id="sensor.my_current_battery"
+                )
+                old_capacity = registry.async_get_or_create(
+                    "sensor",
+                    "octopus_germany",
+                    "octopus_account_car_battery_size",
+                    config_entry=entry,
+                    suggested_object_id="legacy_capacity",
+                )
+                new_capacity = registry.async_get_or_create(
+                    "sensor",
+                    "octopus_germany",
+                    "octopus_account_device-1_battery_size",
+                    config_entry=entry,
+                    suggested_object_id="new_capacity",
+                )
+                registry.async_update_entity(new_capacity.entity_id, name="My capacity")
+                direct = registry.async_get_or_create(
+                    "switch",
+                    "octopus_germany",
+                    "octopus_account_car_smart_control",
+                    config_entry=entry,
+                    suggested_object_id="my_charging_switch",
+                )
+                direct = registry.async_update_entity(
+                    direct.entity_id, name="My charging switch"
+                )
+                ambiguous = registry.async_get_or_create(
+                    "sensor",
+                    "octopus_germany",
+                    "octopus_other_car_soc",
+                    config_entry=entry,
+                    suggested_object_id="ambiguous_vehicle",
+                )
+                migrate_legacy_device_entity_ids(
+                    hass,
+                    entry,
+                    {
+                        "account": {"devices": [{"id": "device-1", "name": "Car"}]},
+                        "other": {
+                            "devices": [
+                                {"id": "device-2", "name": "Car"},
+                                {"id": "device-3", "name": "Car"},
+                            ]
+                        },
+                    },
+                    ["account", "other"],
+                )
+                migrated = registry.async_get(original_id)
+                assert migrated is not None
+                assert migrated.unique_id == "octopus_account_car_soc"
+                assert migrated.name == "My battery"
+                assert migrated.icon == "mdi:star"
+                assert migrated.disabled_by is er.RegistryEntryDisabler.USER
+                assert registry.async_get(duplicate.entity_id) is not None
+                assert registry.async_get(old_capacity.entity_id) is not None
+                assert registry.async_get(new_capacity.entity_id).name == "My capacity"
+                migrated_switch = registry.async_get(direct.entity_id)
+                assert migrated_switch is not None
+                assert (
+                    migrated_switch.unique_id
+                    == "octopus_account_device-1_smart_control"
+                )
+                assert migrated_switch.name == "My charging switch"
+                assert registry.async_get(ambiguous.entity_id).unique_id == (
+                    "octopus_other_car_soc"
+                )
+        finally:
+            await hass.async_stop()
+
+    asyncio.run(exercise())
+    assert "review the duplicate entries manually" in caplog.text
 
 
 def test_electricity_names_preserve_registered_customizations(tmp_path: Path) -> None:
@@ -264,11 +426,11 @@ class ElectricityPriceRecorderTest(unittest.TestCase):
         )
         with (
             patch(
-                "custom_components.octopus_germany.entities.electricity.is_product_current",
+                "custom_components.octopus_germany.electricity.sensors.is_product_current",
                 return_value=True,
             ),
             patch(
-                "custom_components.octopus_germany.entities.electricity.get_current_forecast_rate",
+                "custom_components.octopus_germany.electricity.sensors.get_current_forecast_rate",
                 return_value=0.251234,
             ),
         ):
@@ -290,7 +452,7 @@ class ElectricityPriceRecorderTest(unittest.TestCase):
                 str(sensor.native_value),
                 attributes,
                 state_info={
-                    "unrecorded_attributes": sensor._unrecorded_attributes,  # noqa: SLF001
+                    "unrecorded_attributes": sensor._unrecorded_attributes,
                 },
             )
             event = Event("state_changed", {"new_state": state})
@@ -365,7 +527,7 @@ class CombinedPriceRecorderTest(unittest.TestCase):
                 str(sensor.native_value),
                 attributes,
                 state_info={
-                    "unrecorded_attributes": sensor._unrecorded_attributes,  # noqa: SLF001
+                    "unrecorded_attributes": sensor._unrecorded_attributes,
                 },
             )
             event = Event("state_changed", {"new_state": after})

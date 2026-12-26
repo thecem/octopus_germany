@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date
 from typing import Any
 
-from .queries import VARIABLE_GRID_FEES_QUERY
+from aiohttp import ClientError
+
+from .graphql.grid_fees import VARIABLE_GRID_FEES_QUERY
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,7 +41,12 @@ class GridFeeApiMixin:
                     "date": on_date.isoformat(),
                 },
             )
-        except Exception as err:
+        except (
+            ClientError,
+            TimeoutError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as err:
             _LOGGER.warning("Unable to fetch variable grid fees: %s", err)
             return None
 

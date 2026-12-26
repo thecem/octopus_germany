@@ -17,8 +17,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.core import callback
-from homeassistant.helpers.device_registry import DeviceEntryType
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceInfo
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,23 +30,17 @@ if TYPE_CHECKING:
 
 from .const import DOMAIN
 from .data_processing import get_electricity_meter_type
-from .entities.charging import (
-    OctopusElectricitySmartMeterReadingsSensor,
-    OctopusSmartChargingSessionsSensor,
-)
-from .entities.devices import (
-    OctopusDeviceStatusSensor,
-    OctopusVehicleActivePowerSensor,
-    OctopusVehicleBatterySizeSensor,
-    OctopusVehicleLastSessionSocSensor,
-)
-from .entities.electricity import (
+from .electricity.sensors import (
     OctopusCombinedElectricityPriceSensor,
     OctopusElectricityPriceSensor,
     OctopusSection14aModuleSensor,
     OctopusVariableGridFeeSensor,
 )
-from .entities.gas import (
+from .entities.charging import (
+    OctopusElectricitySmartMeterReadingsSensor,
+)
+from .entity import OctopusEntity, get_account_device_info
+from .gas.sensors import (
     OctopusGasBalanceSensor,
     OctopusGasContractEndSensor,
     OctopusGasContractExpiryDaysSensor,
@@ -60,8 +53,14 @@ from .entities.gas import (
     OctopusGasSmartReadingSensor,
     OctopusGasTariffSensor,
 )
-from .entity import OctopusEntity
 from .models import AccountData, CoordinatorData, has_intelligent_capability
+from .smartflex.devices import (
+    OctopusDeviceStatusSensor,
+    OctopusVehicleActivePowerSensor,
+    OctopusVehicleBatterySizeSensor,
+    OctopusVehicleLastSessionSocSensor,
+)
+from .smartflex.sessions import OctopusSmartChargingSessionsSensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -192,17 +191,6 @@ def get_gas_meter_device_info(
         name=f"Gas Meter ({account_number})",
         manufacturer="Octopus Energy Germany",
         model="Gas Meter",
-    )
-
-
-def get_account_device_info(account_number: str) -> DeviceInfo:
-    """Get device info for account service."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, account_number)},
-        name=f"Octopus Energy Germany ({account_number})",
-        manufacturer="Octopus Energy Germany",
-        configuration_url="https://my.octopusenergy.de/",
-        entry_type=DeviceEntryType.SERVICE,
     )
 
 

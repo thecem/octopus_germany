@@ -49,13 +49,21 @@ Blue cells are editable. Excel formulas
 recalculate prices, quantities, Module 1/3 effects and monthly invoices
 offline, without macros, external links or API calls. Initial formula
 results are included for viewers.
-Monthly and overall total quantities and cost amounts are bold. Invoice
-network details show consumption and positive gross prices in ct/kWh for
-the comparison network and each NT/ST/HT band. If prices or VAT change,
+Monthly and overall total quantities and cost amounts are bold. Each monthly
+subtotal adds tariff costs and the standing charge, excluding the separately
+listed comparison-network adjustment and Module 1/3 effects. It is not added
+again to the total and remains blank when the data is incomplete. Immediately
+above the Module 3 amount, network details show how subtracting the comparison
+network and adding actual network-band costs produces that amount. The shaded
+breakdown shows the signs and highlights the result; it does not add extra
+invoice charges. Before
+Module 3 applies, these costs cancel each other out. The details show
+consumption and positive gross prices in ct/kWh. If prices or VAT change,
 these are consumption-weighted averages (gross network cost divided by
 consumption); individual net rates remain in Netzpreise. Prices are blank
-for zero consumption or incomplete data. These details are already
-included in the invoice total and must not be added again.
+for zero consumption or incomplete data. Rounded detail amounts can differ by
+a few cents from the unrounded total. These details are already included in the
+Module 3 amount and invoice total and must not be added again.
 
 The `Eingaben` sheet lists the effective values vertically with separate source
 and explanation columns. `Netzgrundlagen` lists contract baselines by agreement,
@@ -64,6 +72,10 @@ periods; differing baselines are not presented as one misleading value. The
 Module 1 invoice line shows eligible days, the prorated net credit, and the
 gross deduction. The net credit is annual credit times eligible days divided by
 the number of days in the year; the gross deduction applies the VAT fallback.
+Modules 1 and 3 are grouped under §14a EnWG deductions and possible additional costs.
+A negative Module 3 amount is a saving; a positive amount is an additional
+cost compared with the comparison network. The adjustment to that comparison
+network is listed separately above them.
 
 Price zones come from the **valid contract**: for example GO/STANDARD
 or Heat Low/Standard/High, never a fixed GO + STANDARD + HEAT model.
@@ -115,6 +127,9 @@ adjusted gross unit price [EUR/kWh]
 The interval's adjusted energy cost is its kWh multiplied by that adjusted unit price. The network-fee difference is converted from cents to euros before it is added. VAT from the applicable agreement price is used when present; otherwise `vat_percent` is used.
 
 `contract_start_network_charge_ct_kwh` is the **net grid-fee component already embedded in the original gross contract unit price**. It is not the full current network fee, and it is not a value inferred from a tariff name. An explicitly supplied value, including `0`, takes precedence. When omitted, the report uses each agreement's `validFrom` date and the matching network-operator/year entry in the local schedule file to find the unique period whose `valid_from` is inclusive and `valid_to` is exclusive. It uses that period's documented `basis_rate_net_ct_per_kwh`, not a Module 3 ST band. Ensure the file records the network-fee component from the original contract; there is no silent `7.65` or zero fallback. Missing contract dates or a missing/ambiguous basis value produce a warning and mark affected calculations incomplete until a value is entered manually.
+
+The XLSX is still generated when the baseline is missing. Affected totals stay
+blank and the report is marked incomplete until the missing value is supplied.
 
 ### Module 3 grid fees
 

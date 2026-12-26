@@ -20,14 +20,14 @@ from custom_components.octopus_germany.models import (
     detect_tariff_capabilities,
 )
 
-from .queries import (
+from .graphql.accounts import (
     ACCOUNT_CAPABILITIES_QUERY,
     ACCOUNT_DISCOVERY_QUERY,
     ACCOUNT_DISCOVERY_QUERY_LEGACY,
     AGREEMENT_STANDING_CHARGES_QUERY,
     COMPREHENSIVE_QUERY,
-    INTELLIGENT_DATA_QUERY,
 )
+from .graphql.smartflex import INTELLIGENT_DATA_QUERY
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,7 +50,12 @@ class AccountApiMixin:
                 query=AGREEMENT_STANDING_CHARGES_QUERY,
                 variables={"accountNumber": account_number},
             )
-        except Exception as err:
+        except (
+            ClientError,
+            TimeoutError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as err:
             _LOGGER.warning(
                 "Could not fetch agreement standing charges for account %s: %s",
                 account_number,
@@ -226,7 +231,12 @@ class AccountApiMixin:
                 query=INTELLIGENT_DATA_QUERY,
                 variables={"accountNumber": account_number},
             )
-        except Exception as err:
+        except (
+            ClientError,
+            TimeoutError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as err:
             _LOGGER.warning(
                 "Unable to fetch intelligent data for account %s: %s",
                 account_number,

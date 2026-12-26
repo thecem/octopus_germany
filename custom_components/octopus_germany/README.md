@@ -16,6 +16,10 @@ This custom component integrates Octopus Germany services with Home Assistant, p
 
 *This integration is in no way affiliated with Octopus Energy.*
 
+For the central, current documentation, start with the
+[repository README](https://github.com/thecem/octopus_germany#readme). This page
+also contains the [entity reference](#entities).
+
 Requires Home Assistant **2026.12.2 or newer**. Development and regression
 tests target Home Assistant **2026.12.2**, as installed by the development
 container setup. The minimum supported version is declared in `../../hacs.json`.
@@ -37,11 +41,39 @@ and do not represent every user. The two counters measure different things.
 
 GitHub Sponsors is now available. You can support the project through
 GitHub Sponsors or Ko-fi.
+If the integration helps you, a [GitHub star](https://github.com/thecem/octopus_germany)
+is also appreciated. Thank you!
 
 **⚡ New to Octopus Energy Germany?**
 [![Octopus Energy Referral](https://img.shields.io/badge/🐙_Get_150€_as_a_new_customer-Join_Octopus_Energy-00D9FF?style=for-the-badge&logoColor=white)](https://octopusenergy.de/empfehlungen?referralCode=free-cat-744)
 
 Sign up through my referral link and receive **150 €** as a bill credit. Eligibility conditions apply.
+
+## Optional device capability check
+
+Help us understand support for heat pumps and inverters without enabling any
+new entities. In **Settings > Devices & services > Octopus Germany > Configure**,
+select the optional device check, enter your credentials and submit. The check
+uses the currently loaded accounts, even if you are changing credentials.
+
+The check makes read-only requests to both Octopus APIs, sending the account
+number and authentication needed for those requests. Responses are processed
+briefly in Home Assistant. The result contains only device types, counts, and
+allowlisted field names with non-null values; it does not retain credentials,
+account or device IDs, names, measurements or raw API errors. Counts and field
+names can still reveal information about your setup. Failed accounts mean the
+result is incomplete; an absent field does not prove lack of support.
+Each device API request times out after 15 seconds; authentication may take longer.
+
+Review the result and confirm to save it locally, or cancel to discard it.
+Nothing is automatically sent to the project. To share it voluntarily, download
+the integration diagnostics from its Home Assistant menu, review the **entire**
+file for private information, and use the
+[device capabilities issue template](https://github.com/thecem/octopus_germany/issues/new?template=device_capabilities.yml).
+If a capability or device is missing, you are welcome to tell us in an issue.
+An Octopus app screenshot is optional; remove identifying information first.
+Issues and attachments are public. To remove the locally saved report, select
+**Remove the saved device report** in the integration options and save.
 
 ## Features
 
@@ -65,99 +97,35 @@ Sign up through my referral link and receive **150 €** as a bill credit. Eligi
 
 ## API Support
 
-The integration uses two GraphQL endpoints:
-
-| API | Endpoint | Purpose |
-|---|---|---|
-| OEG Kraken GraphQL | `https://api.oeg-kraken.energy/v1/graphql/` | Authentication, accounts, agreements, prices, smart-meter/meter data, and Intelligent/SmartFlex device control |
-| OE Backend GraphQL | `https://api.backend.octopusenergy.de/v1/graphql/` | Variable grid fees (`variableGridFees`), authenticated with the same Kraken token |
-
-- [Kraken GraphQL documentation](https://developer.oeg-kraken.energy/graphql/)
-- [Octopus developer documentation including the REST reference](https://developer.oeg-kraken.energy/): background information; this integration does not currently call Octopus REST endpoints.
-- Schema snapshots: [OEG Kraken](oeg_graphql_schema.yaml) and [OE Backend](oe_backend_graphql_schema.json).
-
-`https://my.octopusenergy.de/` is the customer-portal link shown on devices,
-not an additional API endpoint.
+See [API support](../../README.md#api-support).
 
 ## Installation
 
+### Prerequisites
+
+See [prerequisites](../../README.md#prerequisites).
+
 ### Home Assistant Marketplace
 
-1. Open **Settings** > **Marketplace**
-2. Search for **Octopus Germany**. If not listed, select **Add from link** and enter `https://github.com/thecem/octopus_germany` (connect GitHub when prompted)
-3. Install the integration
-4. Restart Home Assistant
-5. Add the integration under **Settings** > **Devices & Services** > **Add Integration**
+See [Marketplace installation](../../README.md#home-assistant-marketplace).
 
 ### Coming from HACS
 
-Home Assistant 2026.11 automatically migrates HACS content at startup.
-Installed integrations, custom repositories, and update entity IDs remain;
-HACS itself is removed. Do not uninstall Octopus Germany or recreate its
-entities. Existing HACS repository buttons still open in Marketplace.
-Keep `hacs.json`: Marketplace needs it to update custom repositories.
-
-If your own templates use `integration_entities('hacs')`, change them to
-`integration_entities('marketplace')`. Restart requirements now appear in
-**Settings** > **System** > **Repairs**, not update `release_summary`
-attributes. YAML dashboard resources should use `/local/community/`
-instead of `/hacsfiles/` (old paths still work).
-See [Home Assistant's migration guide](https://www.home-assistant.io/integrations/marketplace/#coming-from-hacs).
-
-Marketplace installs the `octopus_germany.zip` release asset. Its native
-download count comes from GitHub for the selected release asset; it is not a
-lifetime total or the active-installation count shown in the badge above.
-
-If downloads appear on GitHub but not in Marketplace, select **Update
-information** in the repository page's three-dot menu. The selected version
-must be a release with `octopus_germany.zip` (v0.0.202 or newer), not the `main`
-branch or an older release without an asset. Zero counts are hidden.
-GitHub/catalog data and badges can have different cache lifetimes; check for
-GitHub rate-limit notices or failed refreshes.
+See [coming from HACS](../../README.md#coming-from-hacs).
 
 ### Manual Installation
 
-1. Copy the `octopus_germany` directory to your Home Assistant `custom_components` directory
-2. Restart Home Assistant
-3. Add the integration via the UI under **Settings** > **Devices & Services** > **Add Integration**
+See [manual installation](../../README.md#manual-installation).
 
 ### Removing the integration
 
-Remove the Octopus Germany integration under **Settings** > **Devices & Services**.
-To uninstall its code as well, remove it from Marketplace (or delete the manually
-installed `custom_components/octopus_germany` directory) and restart Home Assistant.
-Exported files under `/config/octopus_germany/exports` are not removed by the
-integration; delete them manually only if no longer needed. Check Home Assistant's
-statistics tools before deciding whether to remove historical statistics.
+See [removing the integration](../../README.md#removing-the-integration).
 
 ## Configuration
 
-The integration is configured via the Home Assistant UI:
-
-1. Navigate to **Settings** > **Devices & Services**
-2. Click **+ ADD INTEGRATION** and search for "Octopus Germany"
-3. Enter your Octopus Energy Germany email and password
-4. The integration will automatically fetch your account number and set up the entities
-
-Each entry must use a distinct email address. When credentials change, the
-original email remains reserved as the entry's existing unique ID; neither
-entity IDs nor unique IDs are renamed by this check.
-
-If all discovered accounts have an inactive status, credential validation
-shows an error. Home Assistant retries setup when no active account is
-available, or no account is found and no saved account number is available.
-Responses without a status remain supported.
-
-Integration entities now use names relative to their associated Home Assistant
-device. Displayed names may change after updating; existing entity IDs, unique
-IDs, and custom entity settings are retained. New entities may receive
-different default entity IDs. Check the entity registry before using an ID in
-automations or templates.
-
-Vehicles and charge points deleted from the Octopus app can be removed manually
-from their Home Assistant device page. Removal is allowed after a successful
-Intelligent data refresh confirms the device is no longer returned by Octopus;
-currently connected devices are protected.
+See [configuration, device removal, options and limitations](../../README.md#configuration).
+The configuration guide also explains how customized duplicate vehicle and
+charger entities are handled during migration.
 
 ### Polling and tariff availability
 
@@ -177,6 +145,9 @@ Smart-meter readings are requested only for accounts reporting smart-meter suppo
 Smart-meter CSV exports use paginated monthly ranges in the configured Home Assistant timezone. Source and reading-quality metadata are returned with the service response; internally consistent intervals can still be estimates, so check that metadata before treating a value as an actual meter reading.
 
 Cost reports use agreement prices and the network operator's time-valid API rates. The report is an estimate, not a supplier invoice or a legal decision. It cannot reliably reconstruct dynamic-tariff bills without actual historical interval prices; forecasts are not historical prices. See [Electricity Cost Report](../../docs/COST_REPORT.md) for its formulas, inputs, CSV rows, and regulatory context.
+
+When the contract-start grid-fee baseline is missing, the XLSX report is
+incomplete and affected totals remain blank until a value is supplied.
 
 When API rates are missing, an optional [operator-specific hourly schedule file](../../docs/examples/grid_fee_schedules.example.json) can supply separate values for each hour and validity period.
 

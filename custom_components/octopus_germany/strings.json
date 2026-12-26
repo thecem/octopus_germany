@@ -68,6 +68,9 @@
   "options": {
     "error": {
       "already_configured": "This email address is already associated with another Octopus Germany entry.",
+      "device_check_unavailable": "Load the integration before running the device check.",
+      "device_check_failed": "The device check could not start. Check the connection and try again.",
+      "device_check_conflict": "Choose either a new device check or removal of the saved report.",
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
       "login_failed": "Login failed. Check your credentials and try again later.",
       "unknown": "[%key:common::config_flow::error::unknown%]",
@@ -77,21 +80,29 @@
     "step": {
       "init": {
         "title": "Octopus Germany Options",
-        "description": "Configure Octopus Germany integration",
+        "description": "Optionally help improve heat pump and inverter support. The check queries Octopus for the currently loaded accounts and briefly processes the responses locally.\n\n**Privacy:** No credentials, account or device IDs, names or measurements are saved in the report, and nothing is automatically sent to the project. Device types, counts and available field names are saved only if you confirm; they can reveal information about your setup.\n\nIf something is missing, you are welcome to [open an issue](https://github.com/thecem/octopus_germany/issues/new?template=device_capabilities.yml) and share your findings voluntarily. Issues are public: remove private information first.\n\n[Documentation: device check and privacy](https://github.com/thecem/octopus_germany/blob/main/README.md#optional-device-capability-check)",
         "data": {
           "email": "Email",
           "password": "Password",
           "update_interval": "Polling interval (minutes)",
           "intelligent_update_interval": "Intelligent polling interval (minutes)",
-          "export_download_link_validity_hours": "Export download link validity (hours)"
+          "export_download_link_validity_hours": "Export download link validity (hours)",
+          "check_device_capabilities": "Inspect heat pump and inverter capabilities (optional)",
+          "remove_device_capability_report": "Remove the saved device report"
         },
         "data_description": {
           "email": "Email address used to sign in to Octopus Energy Germany.",
           "password": "Enter your account password to validate the settings.",
           "update_interval": "Base account data polling interval, from 1 to 60 minutes; default 30.",
           "intelligent_update_interval": "Intelligent device data polling interval, from 1 to 60 minutes; default 3.",
-          "export_download_link_validity_hours": "Validity for newly created download links, from 1 to 168 hours; default 24. Existing links keep their expiry."
+          "export_download_link_validity_hours": "Validity for newly created download links, from 1 to 168 hours; default 24. Existing links keep their expiry.",
+          "check_device_capabilities": "Read both Octopus APIs and show detected device types and available field names, without IDs or measurement values. Review the report before saving it locally. Find the documentation link above.",
+          "remove_device_capability_report": "Delete the previously saved report from local integration options and future diagnostics downloads."
         }
+      },
+      "device_report": {
+        "title": "Device capability check",
+        "description": "Only device types, counts and names of currently available fields are shown. No IDs or measurement values are included. Failed accounts mean the check is incomplete; absence of a field does not prove it is unsupported. Confirm to save this report locally for Home Assistant diagnostics, or cancel to discard it.\n\n```json\n{report}\n```"
       }
     }
   }

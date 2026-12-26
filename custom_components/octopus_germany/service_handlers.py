@@ -7,7 +7,7 @@ import json
 import logging
 import re
 from calendar import monthrange
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,32 +25,48 @@ from .const import (
     DEFAULT_EXPORT_DOWNLOAD_TOKEN_TTL_HOURS,
     DOMAIN,
 )
-from .cost_report import (
-    COST_REPORT_HEADERS,
-    agreement_key,
-    build_cost_report_basis_rows,
-    build_daily_cost_report,
-    build_monthly_cost_summaries,
-    cost_report_headers,
-    format_cost_report_value,
-)
-from .cost_report_export import (
-    prepare_package_readings,
-    write_cost_workbook,
-    write_measurements_csv,
-)
 from .file_exports import (
     async_notify_export_package_ready,
     async_notify_export_ready,
     export_file_path,
 )
-from .grid_fee_schedule import (
-    contract_start_basis_period,
-    load_grid_fee_schedule,
+from .grid_fee_schedule import load_grid_fee_schedule
+from .reports.calculations import (
+    COST_REPORT_HEADERS as COST_REPORT_HEADERS,
 )
+from .reports.calculations import (
+    build_cost_report_basis_rows,
+    build_daily_cost_report,
+    build_monthly_cost_summaries,
+)
+from .reports.calculations import (
+    cost_report_headers as cost_report_headers,
+)
+from .reports.calculations import (
+    format_cost_report_value as format_cost_report_value,
+)
+from .reports.csv_export import write_cost_report_csv, write_measurements_csv
+from .reports.grid_fees import (
+    fetch_grid_fee_schedules as _fetch_grid_fee_schedules,
+)
+from .reports.grid_fees import (
+    resolve_contract_start_baselines as _resolve_contract_start_baselines,
+)
+from .reports.measurements import (
+    group_readings_by_local_date as _group_readings_by_local_date,
+)
+from .reports.measurements import (
+    measurement_range_bounds as _measurement_range_bounds,
+)
+from .reports.measurements import (
+    prepare_package_readings,
+)
+from .reports.measurements import (
+    summarize_measurement_metadata as _summarize_measurement_metadata,
+)
+from .reports.xlsx_export import write_cost_workbook
 from .services import async_request_intelligent_refresh
 from .tariff import (
-    normalize_variable_grid_fees,
     parse_product_datetime,
     parse_tariff_time,
 )
@@ -311,114 +327,6 @@ def _normalize_target_time(value: str) -> str:
     return f"{hours:02d}:{minutes:02d}"
 
 
-def _measurement_range_bounds(
-    start_date: date, end_date: date, timezone: str
-) -> tuple[str, str]:
-    """Return an inclusive local-date range as exclusive UTC instants."""
-    local_timezone = ZoneInfo(timezone)
-    start_at = datetime.combine(start_date, time.min, tzinfo=local_timezone)
-    end_at = datetime.combine(
-        end_date + timedelta(days=1), time.min, tzinfo=local_timezone
-    )
-    return start_at.astimezone(UTC).isoformat(), end_at.astimezone(UTC).isoformat()
-
-
-def _group_readings_by_local_date(
-    readings: list[dict[str, Any]], timezone: str
-) -> dict[str, list[dict[str, Any]]]:
-    """Group interval readings by their local start date."""
-    local_timezone = ZoneInfo(timezone)
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for reading in readings:
-        start_time = reading.get("start_time")
-        if not start_time:
-            continue
-        try:
-            local_date = (
-                datetime.fromisoformat(start_time).astimezone(local_timezone).date()
-            )
-        except TypeError, ValueError:
-            _LOGGER.warning("Ignoring measurement with invalid start time")
-            continue
-        grouped.setdefault(local_date.isoformat(), []).append(reading)
-    return grouped
-
-
-def _summarize_measurement_metadata(
-    readings: list[dict[str, Any]],
-) -> dict[str, Any]:
-    """Summarize meter-assignment and quality metadata without altering readings."""
-
-    def distinct_values(field: str) -> list[str]:
-        return sorted(
-            {str(reading[field]) for reading in readings if reading.get(field)}
-        )
-
-    return {
-        "measurement_count": len(readings),
-        "sources": distinct_values("source"),
-        "reading_qualities": distinct_values("reading_quality"),
-        "reading_frequencies": distinct_values("reading_frequency"),
-        "device_ids": distinct_values("device_id"),
-        "register_ids": distinct_values("register_id"),
-        "missing_device_id_count": sum(
-            not reading.get("device_id") for reading in readings
-        ),
-        "missing_register_id_count": sum(
-            not reading.get("register_id") for reading in readings
-        ),
-    }
-
-
-async def _fetch_grid_fee_schedules(
-    client: Any,
-    account_number: str,
-    grid_operator_code: str | None,
-    grid_operator_name: str | None,
-    start_date: date,
-    end_date: date,
-    timezone: str,
-) -> dict[str, Any]:
-    """Fetch fee schedules for a date range, following API validity changes."""
-    fee_data: dict[str, Any] = {
-        "module": None,
-        "grid_operator_code": grid_operator_code,
-        "grid_operator_name": grid_operator_name,
-        "rates": [],
-    }
-    if not grid_operator_code:
-        return fee_data
-
-    fee_query_date = start_date
-    while fee_query_date <= end_date:
-        raw_fees = await client.fetch_variable_grid_fees(
-            account_number, grid_operator_code, fee_query_date
-        )
-        segment = normalize_variable_grid_fees(raw_fees, grid_operator_name)
-        if segment is None:
-            break
-        if not fee_data["rates"]:
-            fee_data["module"] = segment.get("module")
-        fee_data["rates"].extend(segment.get("rates") or [])
-        valid_ends = [
-            parse_product_datetime(rate.get("valid_to"))
-            for rate in segment.get("rates") or []
-        ]
-        valid_ends = [
-            valid_end
-            for valid_end in valid_ends
-            if valid_end is not None
-            and valid_end.astimezone(ZoneInfo(timezone)).date() > fee_query_date
-        ]
-        if not valid_ends:
-            break
-        next_date = min(valid_ends).astimezone(ZoneInfo(timezone)).date()
-        if next_date <= fee_query_date or next_date > end_date:
-            break
-        fee_query_date = next_date
-    return fee_data
-
-
 # Service schemas
 SERVICE_SET_DEVICE_PREFERENCES = "set_device_preferences"
 SERVICE_GET_SMART_METER_READINGS = "get_smart_meter_readings"
@@ -453,133 +361,6 @@ ATTR_MODULE1_START_DATE = "module1_start_date"
 ATTR_MODULE1_ANNUAL_CREDIT = "module1_annual_credit_net_eur"
 ATTR_VAT_PERCENT = "vat_percent"
 ATTR_MODULE3_ENABLED = "module3_enabled"
-
-
-async def _resolve_contract_start_baselines(  # noqa: PLR0913
-    hass: HomeAssistant,
-    products: list[dict[str, Any]],
-    baseline: Decimal | None,
-    schedule_path: Path,
-    grid_operator_code: str | None,
-    timezone: str,
-    report_year: int,
-    report_schedule: dict[str, Any] | None,
-) -> tuple[
-    dict[tuple[str, str], Decimal | None],
-    list[dict[str, Any]],
-    list[dict[str, Any]],
-    list[str],
-]:
-    """Resolve each agreement's baseline from its start-year schedule."""
-    schedule_by_year: dict[int, dict[str, Any] | None] = {report_year: report_schedule}
-    contract_baselines: dict[tuple[str, str], Decimal | None] = {}
-    details: list[dict[str, Any]] = []
-    warnings = []
-    if baseline is not None:
-        for product in products:
-            start = parse_product_datetime(product.get("validFrom"))
-            details.append(
-                {
-                    "agreement": product.get("name")
-                    or product.get("code")
-                    or "Unknown",
-                    "validFrom": product.get("validFrom"),
-                    "contract_start_date": (
-                        start.astimezone(ZoneInfo(timezone)).date()
-                        if start is not None
-                        else None
-                    ),
-                    "value": baseline,
-                    "source": "service input",
-                }
-            )
-    else:
-        for product in products:
-            key = agreement_key(product)
-            start = parse_product_datetime(product.get("validFrom"))
-            detail: dict[str, Any] = {
-                "agreement": product.get("name") or product.get("code") or "Unknown",
-                "validFrom": product.get("validFrom"),
-                "contract_start_date": None,
-                "value": None,
-                "source": "missing",
-            }
-            if start is not None:
-                contract_start_date = start.astimezone(ZoneInfo(timezone)).date()
-                contract_year = contract_start_date.year
-                detail["contract_start_date"] = contract_start_date
-                schedule = schedule_by_year.get(contract_year)
-                if contract_year not in schedule_by_year:
-                    schedule = None
-                    if await hass.async_add_executor_job(schedule_path.is_file):
-                        try:
-                            schedule = await hass.async_add_executor_job(
-                                load_grid_fee_schedule,
-                                schedule_path,
-                                grid_operator_code,
-                                contract_year,
-                                timezone,
-                            )
-                        except (OSError, json.JSONDecodeError, ValueError) as err:
-                            warnings.append(
-                                "The contract-start grid-fee schedule for "
-                                f"{contract_year} could not be used: {err}. "
-                                "Enter contract_start_network_charge_ct_kwh manually "
-                                "or correct "
-                                "/config/octopus_germany/grid_fee_schedules.json."
-                            )
-                    schedule_by_year[contract_year] = schedule
-                detail["schedule_year"] = contract_year
-                if schedule is not None:
-                    try:
-                        period_data = contract_start_basis_period(
-                            schedule, contract_start_date
-                        )
-                    except ValueError as err:
-                        period_data = None
-                        warnings.append(
-                            f"Contract-start net fee for {detail['agreement']} is not "
-                            f"unique: {err}. Enter "
-                            "contract_start_network_charge_ct_kwh manually."
-                        )
-                    if period_data is not None:
-                        value = period_data["basis_rate_net_ct_per_kwh"]
-                        contract_baselines[key] = value
-                        detail.update(
-                            {
-                                "value": value,
-                                "source": str(schedule_path),
-                                "valid_from": period_data.get("valid_from"),
-                                "valid_to": period_data.get("valid_to"),
-                            }
-                        )
-            if key not in contract_baselines:
-                contract_baselines[key] = None
-                if detail["source"] == "missing":
-                    contract_start_label = (
-                        detail["contract_start_date"] or "unknown contract start"
-                    )
-                    warnings.append(
-                        "No unique contract-start basis net fee was found for "
-                        f"{detail['agreement']} at {contract_start_label} "
-                        "in /config/octopus_germany/grid_fee_schedules.json. "
-                        "Enter contract_start_network_charge_ct_kwh manually; "
-                        "affected calculations will be incomplete."
-                    )
-            details.append(detail)
-
-    schedule_period_rows = [
-        {
-            "year": schedule_year,
-            "valid_from": period.get("valid_from"),
-            "valid_to": period.get("valid_to"),
-            "basis_rate_net_ct_per_kwh": period.get("basis_rate_net_ct_per_kwh"),
-        }
-        for schedule_year, schedule in sorted(schedule_by_year.items())
-        if schedule is not None
-        for period in schedule.get("schedules", [])
-    ]
-    return contract_baselines, details, schedule_period_rows, warnings
 
 
 def _export_download_token_ttl(coordinator: OctopusDataCoordinator) -> timedelta:
@@ -1616,67 +1397,6 @@ def create_service_handlers(
         output_path = export_file_path(hass, safe_filename)
         safe_filename = output_path.name
 
-        def write_cost_csv(target: Path = output_path) -> None:
-            headers = cost_report_headers([*csv_rows, *basis_rows])
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("w", newline="", encoding="utf-8-sig") as csvfile:
-                writer = csv.DictWriter(
-                    csvfile,
-                    fieldnames=headers,
-                    delimiter=";",
-                    extrasaction="ignore",
-                )
-                writer.writeheader()
-                for row in csv_rows:
-                    writer.writerow(
-                        {
-                            key: format_cost_report_value(key, value)
-                            for key, value in row.items()
-                        }
-                    )
-                totals: dict[str, Any] = {
-                    "record_type": "TOTAL",
-                    "date": "TOTAL",
-                    "tariff_agreement": "Selected period",
-                }
-                incomplete_days = sum(
-                    row["status"] != "complete" for row in report_rows
-                )
-                period_is_complete = incomplete_days == 0
-                for key in headers:
-                    if (
-                        key.endswith("_kwh") or key.endswith("_eur")
-                    ) and not key.endswith("_per_kwh"):
-                        totals[key] = sum(
-                            (
-                                row.get(key, Decimal(0)) or Decimal(0)
-                                for row in report_rows
-                            ),
-                            Decimal(0),
-                        )
-                totals["monthly_total_gross_eur"] = (
-                    sum(
-                        (row["total_after_module1_gross_eur"] for row in report_rows),
-                        Decimal(0),
-                    )
-                    if period_is_complete
-                    else None
-                )
-                if not period_is_complete:
-                    totals["total_before_module1_gross_eur"] = None
-                    totals["total_after_module1_gross_eur"] = None
-                totals["status"] = (
-                    f"{incomplete_days} incomplete day(s); inspect daily rows"
-                )
-                writer.writerow(
-                    {
-                        key: format_cost_report_value(key, value)
-                        for key, value in totals.items()
-                    }
-                )
-                for row in basis_rows:
-                    writer.writerow(row)
-
         description = "Electricity cost report" + (
             f". Warning: {' '.join(warnings)}" if warnings else ""
         )
@@ -1748,7 +1468,9 @@ def create_service_handlers(
             ]
             output_path = workbook_path
         else:
-            await hass.async_add_executor_job(write_cost_csv)
+            await hass.async_add_executor_job(
+                write_cost_report_csv, output_path, csv_rows, basis_rows, report_rows
+            )
             download_url = await async_notify_export_ready(
                 hass,
                 output_path.name,
@@ -1776,226 +1498,6 @@ def create_service_handlers(
         hass.bus.async_fire(f"{DOMAIN}_cost_report_result", result)
         return result
 
-    async def _handle_export_cost_report_legacy(call: ServiceCall) -> dict[str, Any]:
-        """Legacy cost-report implementation retained temporarily for compatibility."""
-        account_number = _require_field(
-            call.data.get(ATTR_ACCOUNT_NUMBER), "Account number is required"
-        )
-        period = call.data.get(ATTR_PERIOD, _DEFAULT_PERIOD)
-        year = int(_require_field(call.data.get(ATTR_YEAR), "Year is required"))
-        month = call.data.get(ATTR_MONTH)
-        property_id = call.data.get(ATTR_PROPERTY_ID)
-        filename = call.data.get(ATTR_FILENAME)
-
-        if period not in {"month", "year"}:
-            _raise_validation_error("Period must be month or year")
-        if period == "month" and month is None:
-            _raise_validation_error("Month is required for monthly cost report")
-        if month is not None and not _MIN_MONTH <= int(month) <= _MAX_MONTH:
-            _raise_validation_error("Month must be between 1 and 12")
-
-        baseline = _decimal_service_value(
-            call.data.get(ATTR_CONTRACT_START_NETWORK_CHARGE),
-            ATTR_CONTRACT_START_NETWORK_CHARGE,
-        )
-        module3_start = _optional_service_date(
-            call.data.get(ATTR_MODULE3_START_DATE), ATTR_MODULE3_START_DATE
-        )
-        module1_start = _optional_service_date(
-            call.data.get(ATTR_MODULE1_START_DATE), ATTR_MODULE1_START_DATE
-        )
-        module1_annual = _decimal_service_value(
-            call.data.get(ATTR_MODULE1_ANNUAL_CREDIT, 0),
-            ATTR_MODULE1_ANNUAL_CREDIT,
-        )
-        vat_percent = _decimal_service_value(
-            call.data.get(ATTR_VAT_PERCENT, 19), ATTR_VAT_PERCENT
-        )
-        if baseline < 0 or module1_annual < 0 or not 0 <= vat_percent <= 100:
-            _raise_validation_error(
-                "Baseline/Module 1 must be non-negative; VAT must be 0-100"
-            )
-        vat_fraction = vat_percent / 100
-
-        go_start = time.fromisoformat(
-            _normalize_target_time(call.data.get(ATTR_GO_WINDOW_START, "00:00"))
-        )
-        go_end = time.fromisoformat(
-            _normalize_target_time(call.data.get(ATTR_GO_WINDOW_END, "05:00"))
-        )
-        if go_start == go_end:
-            _raise_validation_error("GO window start and end must differ")
-
-        account_coordinator, client = _resolve_account_context(hass, account_number)
-        account_data = account_coordinator.data[account_number]
-        if not property_id:
-            property_ids = account_data.get("property_ids", [])
-            if not property_ids:
-                _raise_validation_error(
-                    f"No properties found for account {account_number}"
-                )
-            property_id = property_ids[0]
-        market_supply_point_id = account_data.get("malo_number")
-        if not market_supply_point_id:
-            _raise_validation_error(
-                f"No electricity market supply point found for account {account_number}"
-            )
-
-        timezone = hass.config.time_zone
-        if period == "month":
-            start_date = date(year, int(month), 1)
-            end_date = date(year, int(month), monthrange(year, int(month))[1])
-            month_starts = [start_date]
-        else:
-            start_date = date(year, 1, 1)
-            end_date = date(year, 12, 31)
-            month_starts = [date(year, m, 1) for m in range(1, 13)]
-
-        readings_by_date: dict[str, list[dict[str, Any]]] = {}
-        grid_fees_by_month = {}
-        grid_operator_code = account_data.get("grid_operator_code")
-        grid_operator_name = account_data.get("grid_operator_name")
-        for range_start in month_starts:
-            if range_start > end_date:
-                continue
-            range_end = min(
-                date(
-                    range_start.year,
-                    range_start.month,
-                    monthrange(range_start.year, range_start.month)[1],
-                ),
-                end_date,
-            )
-            fee_data = None
-            if grid_operator_code:
-                raw_fees = await client.fetch_variable_grid_fees(
-                    account_number, grid_operator_code, range_start
-                )
-                fee_data = normalize_variable_grid_fees(raw_fees, grid_operator_name)
-            grid_fees_by_month[(range_start.year, range_start.month)] = fee_data
-
-            start_at, end_at = _measurement_range_bounds(
-                range_start, range_end, timezone
-            )
-            try:
-                readings = await client.fetch_electricity_measurements_range(
-                    property_id,
-                    market_supply_point_id,
-                    start_at,
-                    end_at,
-                    timezone,
-                    "15min",
-                )
-            except SmartMeterFetchError as err:
-                msg = (
-                    f"Unable to fetch readings for cost report {range_start} to "
-                    f"{range_end}: {err}"
-                )
-                _LOGGER.exception("%s", msg)
-                raise HomeAssistantError(msg) from err
-            for local_date, day_readings in _group_readings_by_local_date(
-                readings, timezone
-            ).items():
-                readings_by_date[local_date] = day_readings
-
-        if not readings_by_date:
-            _raise_validation_error(
-                "No smart meter readings found for the selected period"
-            )
-
-        report_rows = build_daily_cost_report(
-            readings_by_date=readings_by_date,
-            products=account_data.get("products") or [],
-            grid_fees_by_month=grid_fees_by_month,
-            start_date=start_date,
-            end_date=end_date,
-            timezone=timezone,
-            contract_start_network_charge_ct_kwh=baseline,
-            module3_start_date=module3_start,
-            module1_start_date=module1_start,
-            module1_annual_net_eur=module1_annual,
-            fallback_vat_fraction=vat_fraction,
-            go_start=go_start,
-            go_end=go_end,
-        )
-        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(filename or "")).strip("._")
-        if not safe_name:
-            suffix = f"{year}_{int(month):02d}" if period == "month" else str(year)
-            safe_name = f"octopus_cost_{account_number}_{suffix}"
-        if not safe_name.lower().endswith(".csv"):
-            safe_name += ".csv"
-        output_path = Path(hass.config.path()) / safe_name
-
-        def write_cost_report() -> None:
-            with output_path.open("w", newline="", encoding="utf-8-sig") as csvfile:
-                writer = csv.DictWriter(
-                    csvfile,
-                    fieldnames=COST_REPORT_HEADERS,
-                    delimiter=";",
-                    extrasaction="ignore",
-                )
-                writer.writeheader()
-                for row in report_rows:
-                    writer.writerow(
-                        {
-                            key: format(value, "f")
-                            if isinstance(value, Decimal)
-                            else value
-                            for key, value in row.items()
-                        }
-                    )
-                writer.writerow({})
-                writer.writerow(
-                    {
-                        "date": "TOTAL",
-                        "total_kwh": format(
-                            sum((row["total_kwh"] for row in report_rows), Decimal(0)),
-                            "f",
-                        ),
-                        "total_before_module1_gross_eur": format(
-                            sum(
-                                (
-                                    row["total_before_module1_gross_eur"]
-                                    for row in report_rows
-                                ),
-                                Decimal(0),
-                            ),
-                            "f",
-                        ),
-                        "total_after_module1_gross_eur": format(
-                            sum(
-                                (
-                                    row["total_after_module1_gross_eur"]
-                                    for row in report_rows
-                                ),
-                                Decimal(0),
-                            ),
-                            "f",
-                        ),
-                        "unpriced_kwh": format(
-                            sum(
-                                (row["unpriced_kwh"] for row in report_rows), Decimal(0)
-                            ),
-                            "f",
-                        ),
-                        "status": "summary; review daily status for completeness",
-                    }
-                )
-
-        await hass.async_add_executor_job(write_cost_report)
-        result = {
-            "success": True,
-            "account_number": account_number,
-            "property_id": property_id,
-            "period": period,
-            "start_date": start_date.isoformat(),
-            "end_date": end_date.isoformat(),
-            "days": len(report_rows),
-            "incomplete_days": sum(row["status"] != "complete" for row in report_rows),
-            "output_file": str(output_path),
-        }
-        hass.bus.async_fire(f"{DOMAIN}_cost_report_result", result)
-        return result
 
     async def handle_submit_meter_readings(call: ServiceCall) -> dict[str, Any]:
         """Handle the submit_meter_readings service call."""

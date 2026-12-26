@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .queries import CHARGING_SESSIONS_QUERY, VEHICLE_DETAILS_QUERY
+from .graphql.devices import CHARGING_SESSIONS_QUERY, VEHICLE_DETAILS_QUERY
 
 _LOGGER = logging.getLogger(__name__)
 

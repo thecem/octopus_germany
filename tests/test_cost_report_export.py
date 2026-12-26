@@ -1,9 +1,10 @@
 """Regression tests for contract-specific offline export packages."""
 
-# ruff: noqa: INP001, PLR2004, S101
+# ruff: noqa: INP001
 
 import asyncio
 import csv
+import io
 import json
 import tempfile
 import threading
@@ -50,6 +51,26 @@ from custom_components.octopus_germany.services import async_setup_services
 
 DAY = date(2026, 5, 1)
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+
+
+def test_report_compatibility_imports() -> None:
+    """Keep the former report import paths usable after modularization."""
+    from custom_components.octopus_germany import cost_report, cost_report_export
+    from custom_components.octopus_germany.reports import (
+        calculations,
+        csv_export,
+        measurements,
+        xlsx_export,
+    )
+
+    for name in cost_report.__all__:
+        assert getattr(cost_report, name) is getattr(calculations, name)
+    for name in cost_report_export.__all__:
+        modules = (csv_export, measurements, xlsx_export)
+        assert any(
+            getattr(cost_report_export, name) is getattr(module, name, None)
+            for module in modules
+        )
 
 
 def test_download_lifetime_uses_the_exported_accounts_options() -> None:
@@ -238,6 +259,7 @@ class CostExportTest(unittest.TestCase):
         source: dict[str, list[dict[str, Any]]] | None = None,
         fees: dict[tuple[int, int], dict[str, Any]] | None = None,
         module3: date | None = DAY,
+        baseline: Decimal | None = Decimal(7),
     ) -> tuple[
         Path,
         list[dict[str, Any]],
@@ -256,7 +278,7 @@ class CostExportTest(unittest.TestCase):
             DAY,
             DAY,
             "Europe/Berlin",
-            Decimal(7),
+            baseline,
             DAY,
             Decimal(100),
             Decimal("0.19"),
@@ -274,7 +296,7 @@ class CostExportTest(unittest.TestCase):
             daily,
             [],
             "Europe/Berlin",
-            Decimal(7),
+            baseline,
             Decimal(100),
             DAY,
             Decimal("0.19"),
@@ -290,9 +312,7 @@ class CostExportTest(unittest.TestCase):
             path, daily, details, _ = self.build(directory)
             cells = sheet_cells(path, 8)
             invoice = sheet_cells(path, 1)
-            module1_row = invoice_labels(path)[
-                "Modul 1-Abzug (Tage / anteilig netto EUR)"
-            ]
+            module1_row = invoice_labels(path)["Modul 1: Gutschrift (Tage / netto EUR)"]
             assert isclose(
                 cached_number(cells["K2"]),
                 float(daily[0]["total_after_module1_gross_eur"]),
@@ -312,6 +332,201 @@ class CostExportTest(unittest.TestCase):
                 assert archive.testzip() is None
                 assert not any("externalLinks" in name for name in archive.namelist())
                 assert not any("vbaProject" in name for name in archive.namelist())
+
+    def test_invoice_tariff_subtotal_excludes_network_and_module_adjustments(self) -> None:
+        """Sum all tariff positions and standing charges without double counting."""
+        for heat, tariff_count in ((False, 2), (True, 3)):
+            for missing in (False, True):
+                source = readings()
+                if missing:
+                    source[str(DAY)].pop()
+                with tempfile.TemporaryDirectory() as directory:
+                    path, daily, _, _ = self.build(
+                        directory,
+                        heat=heat,
+                        source=source,
+                        comparison="current_year",
+                        current=Decimal(8),
+                    )
+                    cells = sheet_cells(path, 1)
+                    labels = invoice_labels(path)
+                    standing = int(labels["Grundgebuehr (Messentgelte enthalten)"])
+                    subtotal = int(labels["Zwischensumme Tarif und Grundgebuehr"])
+                    adjustment = int(labels["Anpassung Vertragsnetz an Vergleichsnetz"])
+                    heading = int(labels["§14a EnWG: Abzuege und moegliche Mehrkosten"])
+                    module1 = int(labels["Modul 1: Gutschrift (Tage / netto EUR)"])
+                    module3 = int(labels["Modul 3: Ersparnis (-) / Mehrkosten (+)"])
+                    total = int(labels["GESAMTKOSTEN"])
+                    assert subtotal == standing + 1
+                    assert adjustment == subtotal + 1
+                    reference = int(labels["Modul 3 Detail: Vergleichsnetz abziehen"])
+                    band_rows = [
+                        int(labels[f"Netzentgelt {band} hinzufuegen"])
+                        for band in (
+                            "NT (Niedertarif)",
+                            "ST (Standardtarif)",
+                            "HT (Hochtarif)",
+                        )
+                    ]
+                    assert heading == adjustment + 1
+                    assert module1 == heading + 1
+                    assert labels["Modul 3: Herleitung"] == str(module1 + 1)
+                    assert reference == module1 + 2
+                    assert all(reference < row < module3 for row in band_rows)
+                    assert total == module3 + 1
+                    subtotal_cell = cells[f"D{subtotal}"]
+                    assert subtotal_cell.findtext("s:f", namespaces=NS) == (
+                        f'IF(D7<>"OK","",SUM(D{standing - tariff_count}:D{standing}))'
+                    )
+                    total_formula = cells[f"D{total}"].findtext("s:f", namespaces=NS)
+                    assert total_formula == (
+                        'IF(D7<>"OK","",SUM('
+                        + ",".join(
+                            f"D{row}"
+                            for row in [
+                                *range(standing - tariff_count, standing + 1),
+                                adjustment,
+                                module1,
+                                module3,
+                            ]
+                        )
+                        + "))"
+                    )
+                    if missing:
+                        assert subtotal_cell.findtext("s:v", namespaces=NS) in (None, "")
+                        assert cells[f"D{total}"].findtext("s:v", namespaces=NS) in (
+                            None,
+                            "",
+                        )
+                    else:
+                        assert isclose(
+                            cached_number(subtotal_cell),
+                            sum(
+                                cached_number(cells[f"D{row}"])
+                                for row in range(standing - tariff_count, standing + 1)
+                            ),
+                        )
+                        for row in (adjustment, module1, module3):
+                            assert cached_number(cells[f"D{row}"]) != 0
+                        assert isclose(
+                            cached_number(cells[f"D{module3}"]),
+                            sum(
+                                cached_number(cells[f"D{row}"])
+                                for row in (reference, *band_rows)
+                            ),
+                            abs_tol=1e-10,
+                        )
+                        assert isclose(
+                            cached_number(cells[f"D{total}"]),
+                            float(daily[0]["total_after_module1_gross_eur"]),
+                        )
+
+    def test_module3_breakdown_has_visual_hierarchy(self) -> None:
+        """Distinguish the calculation details from their highlighted result."""
+        with tempfile.TemporaryDirectory() as directory:
+            path, _, _, _ = self.build(directory)
+            cells = sheet_cells(path, 1)
+            labels = invoice_labels(path)
+            reference = labels["Modul 3 Detail: Vergleichsnetz abziehen"]
+            detail = labels["Netzentgelt NT (Niedertarif) hinzufuegen"]
+            result = labels["Modul 3: Ersparnis (-) / Mehrkosten (+)"]
+            assert sheet_text(path, 1, f"C{result}") == "="
+            with ZipFile(path) as archive:
+                styles = ET.fromstring(archive.read("xl/styles.xml"))  # noqa: S314
+            formats = styles.findall("s:cellXfs/s:xf", NS)
+            fonts = styles.findall("s:fonts/s:font", NS)
+            number_formats = {
+                item.attrib["numFmtId"]: item.attrib["formatCode"]
+                for item in styles.findall("s:numFmts/s:numFmt", NS)
+            }
+            detail_style = formats[int(cells[f"A{detail}"].attrib["s"])]
+            reference_style = formats[int(cells[f"A{reference}"].attrib["s"])]
+            detail_money = formats[int(cells[f"D{detail}"].attrib["s"])]
+            result_style = formats[int(cells[f"D{result}"].attrib["s"])]
+            assert detail_style.attrib["fillId"] == reference_style.attrib["fillId"]
+            assert detail_style.attrib["fillId"] != result_style.attrib["fillId"]
+            assert fonts[int(result_style.attrib["fontId"])].find("s:b", NS) is not None
+            assert detail_style.find("s:alignment", NS).attrib.get("indent") == "1"
+            for style in (detail_money, result_style):
+                positive, negative, _ = number_formats[style.attrib["numFmtId"]].split(
+                    ";"
+                )
+                assert positive.startswith("+")
+                assert negative.startswith("-")
+
+    def test_invoice_module3_can_show_extra_costs(self) -> None:
+        """A positive Module 3 amount represents extra costs, not a deduction."""
+        fees = grid_fees()
+        for rate in fees[(2026, 5)]["rates"]:
+            rate["rate_eur_per_kwh"] = "0.20"
+        with tempfile.TemporaryDirectory() as directory:
+            path, daily, _, _ = self.build(
+                directory, fees=fees, comparison="current_year", current=Decimal(8)
+            )
+            labels = invoice_labels(path)
+            cells = sheet_cells(path, 1)
+            module3 = labels["Modul 3: Ersparnis (-) / Mehrkosten (+)"]
+            total = labels["GESAMTKOSTEN"]
+            assert cached_number(cells[f"D{module3}"]) > 0
+            assert isclose(
+                cached_number(cells[f"D{total}"]),
+                float(daily[0]["total_after_module1_gross_eur"]),
+            )
+
+    def test_module3_details_with_mid_month_start(self) -> None:
+        """Explain the Module 3 result when it starts during the report month."""
+        end = DAY + timedelta(days=1)
+        source, issues = prepare_package_readings(
+            readings(DAY, end), DAY, end, "Europe/Berlin"
+        )
+        assert not issues
+        details = []
+        daily = build_daily_cost_report(
+            source,
+            products(),
+            grid_fees(),
+            DAY,
+            end,
+            "Europe/Berlin",
+            Decimal(7),
+            DAY,
+            Decimal(100),
+            Decimal("0.19"),
+            end,
+            interval_details=details,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mid-month.xlsx"
+            write_cost_workbook(
+                path,
+                source,
+                details,
+                daily,
+                [],
+                "Europe/Berlin",
+                Decimal(7),
+                Decimal(100),
+                DAY,
+                Decimal("0.19"),
+                "contract_start",
+                None,
+                [],
+            )
+            labels = invoice_labels(path)
+            cells = sheet_cells(path, 1)
+            reference = int(labels["Modul 3 Detail: Vergleichsnetz abziehen"])
+            module3 = int(labels["Modul 3: Ersparnis (-) / Mehrkosten (+)"])
+            assert isclose(
+                cached_number(cells[f"D{module3}"]),
+                sum(
+                    cached_number(cells[f"D{row}"])
+                    for row in range(reference, module3)
+                ),
+                abs_tol=1e-10,
+            )
+            daily_cells = sheet_cells(path, 8)
+            assert isclose(cached_number(daily_cells["H2"]), 0, abs_tol=1e-10)
+            assert cached_number(daily_cells["H3"]) != 0
 
     def test_invoice_network_quantities_prices_and_bold_totals(self) -> None:
         """Show positive gross reference/band prices and bold numeric totals."""
@@ -395,7 +610,7 @@ class CostExportTest(unittest.TestCase):
             DAY,
             Decimal(100),
             Decimal("0.19"),
-            DAY,
+            date(2026, 6, 1),
             interval_details=details,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -416,7 +631,58 @@ class CostExportTest(unittest.TestCase):
                 [],
             )
             cells = sheet_cells(path, 1)
-            row = invoice_labels(path)["GESAMTER BERICHTSZEITRAUM"]
+            labels = invoice_labels(path)
+            module3_label = labels["Modul 3: Ersparnis (-) / Mehrkosten (+)"]
+            module3_string_id = cells[f"A{module3_label}"].findtext(
+                "s:v", namespaces=NS
+            )
+            module3_rows = sorted(
+                int(ref[1:])
+                for ref, cell in cells.items()
+                if ref.startswith("A")
+                and cell.attrib.get("t") == "s"
+                and cell.findtext("s:v", namespaces=NS) == module3_string_id
+            )
+            assert len(module3_rows) == 2
+            for module3 in module3_rows:
+                details_rows = range(module3 - 4, module3)
+                assert sheet_text(path, 1, f"A{module3 - 4}") == (
+                    "Modul 3 Detail: Vergleichsnetz abziehen"
+                )
+                assert isclose(
+                    cached_number(cells[f"D{module3}"]),
+                    sum(cached_number(cells[f"D{line}"]) for line in details_rows),
+                    abs_tol=1e-10,
+                )
+            assert isclose(cached_number(cells[f"D{module3_rows[0]}"]), 0, abs_tol=1e-10)
+            last_standing = labels["Grundgebuehr (Messentgelte enthalten)"]
+            standing_string_id = cells[f"A{last_standing}"].findtext(
+                "s:v", namespaces=NS
+            )
+            standing_rows = sorted(
+                int(ref[1:])
+                for ref, cell in cells.items()
+                if ref.startswith("A")
+                and cell.attrib.get("t") == "s"
+                and cell.findtext("s:v", namespaces=NS) == standing_string_id
+            )
+            assert len(standing_rows) == 2
+            for standing in standing_rows:
+                subtotal = standing + 1
+                assert sheet_text(path, 1, f"A{subtotal}") == (
+                    "Zwischensumme Tarif und Grundgebuehr"
+                )
+                assert isclose(
+                    cached_number(cells[f"D{subtotal}"]),
+                    sum(
+                        cached_number(cells[f"D{line}"])
+                        for line in range(standing - 2, standing + 1)
+                    ),
+                )
+                assert f"SUM(D{standing - 2}:D{standing})" in (
+                    cells[f"D{subtotal}"].findtext("s:f", namespaces=NS) or ""
+                )
+            row = labels["GESAMTER BERICHTSZEITRAUM"]
             assert cached_number(cells[f"B{row}"]) == 192
             assert isclose(
                 cached_number(cells[f"D{row}"]),
@@ -513,6 +779,17 @@ class CostExportTest(unittest.TestCase):
             assert isclose(
                 cached_number(cells["K2"]),
                 float(daily[0]["total_after_module1_gross_eur"]),
+            )
+            invoice = sheet_cells(path, 1)
+            labels = invoice_labels(path)
+            reference = labels["Modul 3 Detail: Vergleichsnetz abziehen"]
+            standard = labels["Netzentgelt ST (Standardtarif) hinzufuegen"]
+            module3 = labels["Modul 3: Ersparnis (-) / Mehrkosten (+)"]
+            assert isclose(
+                cached_number(invoice[f"D{reference}"])
+                + cached_number(invoice[f"D{standard}"]),
+                cached_number(invoice[f"D{module3}"]),
+                abs_tol=1e-10,
             )
 
     def test_variable_st_is_not_a_normal_annual_fee(self) -> None:
@@ -681,6 +958,15 @@ class CostExportTest(unittest.TestCase):
                 rows = list(csv.DictReader(stream, delimiter=";"))
             assert rows[0]["23:45"] == ""
             assert rows[0]["00:00"] == "1"
+
+    def test_missing_contract_baseline_keeps_workbook_incomplete(self) -> None:
+        """A missing Module 3 baseline must not abort the workbook export."""
+        with tempfile.TemporaryDirectory() as directory:
+            path, daily, _, _ = self.build(directory, baseline=None)
+            assert "contract-start network charge missing" in daily[0]["status"]
+            total = sheet_cells(path, 8)["K2"].find("s:v", NS)
+            assert total is not None
+            assert total.text is None
 
     def test_exact_csv_quantities_and_zero_are_preserved(self) -> None:
         """Keep full source precision and genuine zero measurements."""
@@ -1142,7 +1428,7 @@ class ExportPackageServiceTest(unittest.TestCase):
                 assert {7.65, 5.48} <= scheduled_bases
                 invoice = sheet_cells(Path(result["output_file"]), 1)
                 module1_row = invoice_labels(Path(result["output_file"]))[
-                    "Modul 1-Abzug (Tage / anteilig netto EUR)"
+                    "Modul 1: Gutschrift (Tage / netto EUR)"
                 ]
                 assert cached_number(invoice[f"B{module1_row}"]) == 16
                 assert isclose(
@@ -1206,9 +1492,10 @@ class ExportPackageServiceTest(unittest.TestCase):
                 csv_result = await handler(
                     ServiceCall(hass, DOMAIN, "export_cost_report", fields)
                 )
-                with Path(csv_result["output_file"]).open(
-                    encoding="utf-8-sig"
-                ) as stream:
+                csv_text = await asyncio.to_thread(
+                    Path(csv_result["output_file"]).read_text, encoding="utf-8-sig"
+                )
+                with io.StringIO(csv_text, newline="") as stream:
                     csv_rows = list(csv.DictReader(stream, delimiter=";"))
                 resolution = json.loads(
                     next(

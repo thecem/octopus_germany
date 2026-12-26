@@ -68,6 +68,9 @@
   "options": {
     "error": {
       "already_configured": "Diese E-Mail-Adresse ist bereits einem anderen Octopus-Germany-Eintrag zugeordnet.",
+      "device_check_unavailable": "Lade die Integration, bevor du die Ger\u00e4tepr\u00fcfung startest.",
+      "device_check_failed": "Die Ger\u00e4tepr\u00fcfung konnte nicht gestartet werden. Pr\u00fcfe die Verbindung und versuche es erneut.",
+      "device_check_conflict": "W\u00e4hle entweder eine neue Ger\u00e4tepr\u00fcfung oder das L\u00f6schen des gespeicherten Berichts.",
       "invalid_auth": "E-Mail oder Passwort sind ung\u00fcltig.",
       "cannot_connect": "Verbindung zu Octopus Energy fehlgeschlagen.",
       "login_failed": "Anmeldung fehlgeschlagen. Pr\u00fcfe deine Zugangsdaten und versuche es sp\u00e4ter erneut.",
@@ -78,20 +81,29 @@
     "step": {
       "init": {
         "title": "Octopus Energy Germany.",
+        "description": "Hilf freiwillig, die Unterst\u00fctzung f\u00fcr W\u00e4rmepumpen und Wechselrichter zu verbessern. Die Pr\u00fcfung fragt die aktuell geladenen Konten bei Octopus ab und verarbeitet die Antworten kurzzeitig lokal.\n\n**Datenschutz:** Zugangsdaten, Konto- und Ger\u00e4te-IDs, Namen und Messwerte werden nicht im Bericht gespeichert; an das Projekt wird nichts automatisch \u00fcbermittelt. Ger\u00e4tetypen, Anzahlen und verf\u00fcgbare Feldnamen werden nur nach deiner Best\u00e4tigung lokal gespeichert und k\u00f6nnen R\u00fcckschl\u00fcsse auf deine Ausstattung erlauben.\n\nFalls etwas fehlt, kannst du gerne [ein Issue \u00f6ffnen](https://github.com/thecem/octopus_germany/issues/new?template=device_capabilities.yml) und deine Erkenntnisse freiwillig teilen. Issues sind \u00f6ffentlich: Bitte entferne vorher private Angaben.\n\n[Zur Dokumentation: Ger\u00e4tepr\u00fcfung und Datenschutz](https://github.com/thecem/octopus_germany/blob/main/README.de.md#freiwillige-geraetepruefung)",
         "data": {
           "email": "E-Mail",
           "password": "Passwort",
           "update_interval": "Abfrageintervall (Minuten)",
           "intelligent_update_interval": "Intelligentes Abfrageintervall (Minuten)",
-          "export_download_link_validity_hours": "Gueltigkeit des Export-Downloadlinks (Stunden)"
+          "export_download_link_validity_hours": "Gueltigkeit des Export-Downloadlinks (Stunden)",
+          "check_device_capabilities": "W\u00e4rmepumpen- und Wechselrichter-F\u00e4higkeiten pr\u00fcfen (optional)",
+          "remove_device_capability_report": "Gespeicherten Ger\u00e4tebericht l\u00f6schen"
         },
         "data_description": {
           "email": "E-Mail-Adresse f\u00fcr die Anmeldung bei Octopus Energy Germany.",
           "password": "Gib dein Kontopasswort ein, um die Einstellungen zu pr\u00fcfen.",
           "update_interval": "Abfrageintervall f\u00fcr Kontodaten: 1 bis 60 Minuten, Standard 30.",
           "intelligent_update_interval": "Abfrageintervall f\u00fcr Intelligent-Ger\u00e4tedaten: 1 bis 60 Minuten, Standard 3.",
-          "export_download_link_validity_hours": "G\u00fcltigkeit neu erstellter Downloadlinks: 1 bis 168 Stunden, Standard 24. Bestehende Links behalten ihre Ablaufzeit."
+          "export_download_link_validity_hours": "G\u00fcltigkeit neu erstellter Downloadlinks: 1 bis 168 Stunden, Standard 24. Bestehende Links behalten ihre Ablaufzeit.",
+          "check_device_capabilities": "Beide Octopus-APIs lesend abfragen und erkannte Ger\u00e4tetypen sowie verf\u00fcgbare Feldnamen anzeigen, ohne IDs oder Messwerte. Du kannst den Bericht vor dem lokalen Speichern pr\u00fcfen. Den Link zur Dokumentation findest du oben.",
+          "remove_device_capability_report": "Den bisher gespeicherten Bericht aus den lokalen Integrationsoptionen und zuk\u00fcnftigen Diagnose-Downloads entfernen."
         }
+      },
+      "device_report": {
+        "title": "Pr\u00fcfung der Ger\u00e4tef\u00e4higkeiten",
+        "description": "Angezeigt werden nur Ger\u00e4tetypen, Anzahlen und Namen aktuell verf\u00fcgbarer Felder. IDs und Messwerte sind nicht enthalten. Fehlgeschlagene Konten bedeuten eine unvollst\u00e4ndige Pr\u00fcfung; ein fehlendes Feld belegt nicht, dass es nicht unterst\u00fctzt wird. Best\u00e4tige, um den Bericht lokal f\u00fcr die Home-Assistant-Diagnose zu speichern, oder brich zum Verwerfen ab.\n\n```json\n{report}\n```"
       }
     }
   }

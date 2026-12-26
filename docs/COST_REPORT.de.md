@@ -55,13 +55,22 @@ Netzband-Tagesmengen sowie Kosten aktualisieren sich offline, ohne Makros,
 API-Verbindungen oder externe Arbeitsmappenlinks. Der Export speichert
 initiale Formelergebnisse fuer Vorschauprogramme.
 Gesamtmengen und Gesamtbetraege je Monat und fuer den gesamten Zeitraum
-sind fett. Die Netzdetails zeigen Mengen und positive Bruttopreise in
-ct/kWh fuer Vergleichsnetz und NT/ST/HT. Bei wechselnden Preisen oder
-Umsatzsteuersaetzen sind dies verbrauchsgewichtete Durchschnittspreise
+sind fett. Die monatliche Zwischensumme umfasst Tarifkosten und Grundgebuehr;
+die separat ausgewiesene Anpassung an das Vergleichsnetz und Modul 1/3 sind
+darin nicht enthalten. Sie wird nicht erneut zum Gesamtbetrag addiert.
+Bei unvollstaendigen Daten bleibt sie leer. Direkt vor dem Modul-3-Betrag
+zeigen die Netzdetails, wie er sich aus dem Abzug des Vergleichsnetzes und
+den tatsaechlichen Netzbandkosten zusammensetzt. Die graue Herleitung zeigt
+die Vorzeichen und hebt das Ergebnis hervor; sie enthaelt keine zusaetzlichen
+Rechnungspositionen. Vor Modul-3-Wirksamkeit
+heben sich diese beiden Kosten auf. Die Details zeigen Mengen und positive
+Bruttopreise in ct/kWh; bei wechselnden Preisen oder Umsatzsteuersaetzen
+sind dies verbrauchsgewichtete Durchschnittspreise
 (Brutto-Netzkosten geteilt durch Verbrauch); einzelne Nettopreise stehen
 im Blatt Netzpreise. Bei Nullverbrauch oder unvollstaendigen Daten bleiben
-die Preise leer. Die Details sind bereits im Gesamtbetrag verrechnet
-und duerfen nicht erneut addiert werden.
+die Preise leer. Gerundete Detailbetraege koennen um wenige Cent von der
+ungerundet berechneten Summe abweichen. Die Details sind bereits im Modul-3-
+Betrag und im Gesamtbetrag enthalten und duerfen nicht erneut addiert werden.
 
 Das Blatt **Eingaben** zeigt die tatsaechlich verwendeten Werte untereinander
 mit eigener Quellen- und Erlaeuterungsspalte. Das Blatt **Netzgrundlagen**
@@ -71,7 +80,10 @@ Baselines werden nicht zu einem scheinbaren Einzelwert zusammengefasst.
 In der Rechnung zeigt die Modul-1-Zeile die beruecksichtigten Tage, den
 anteiligen Nettobetrag und den Bruttoabzug. Der Nettobetrag berechnet sich aus
 Jahresgutschrift mal beruecksichtigte Tage geteilt durch die Tage des Jahres;
-der Bruttoabzug verwendet den MwSt.-Ersatzwert.
+der Bruttoabzug verwendet den MwSt.-Ersatzwert. Modul 1 und Modul 3 stehen
+gemeinsam unter **§14a EnWG: Abzuege und moegliche Mehrkosten**. Bei Modul 3 bedeutet
+ein negativer Betrag eine Ersparnis, ein positiver Betrag Mehrkosten gegenueber
+dem Vergleichsnetz. Die Anpassung an das Vergleichsnetz steht separat darueber.
 
 Die im Abruf gueltige **Vertragszuordnung** entscheidet, ob beispielsweise
 GO/STANDARD oder Heat Niedrig/Standard/Hoch verwendet wird. Es gibt kein
@@ -160,6 +172,9 @@ Der Service kann auch `/config/octopus_germany/grid_fee_schedules.json` lesen un
 Jahreseintraege enthalten ein `schedules`-Array fuer einen oder mehrere, nicht ueberlappende Gueltigkeitszeitraeume. Jeder Zeitraum hat `valid_from`, ein exklusives `valid_to`, Netto-`rates_net_ct_per_kwh` und genau 24 `hourly_rate_types` fuer die Stunden 0 bis 23. Benachbarte Stunden bleiben getrennt. Akzeptierte Bezeichnungen sind `NT`/`ST`/`HT` und `OFFPEAK`/`STANDARD`/`PEAK`; `null` bedeutet, dass fuer diese Stunde kein Dateisatz vorliegt. Vorrang haben API-Saetze, dann explizite Service-JSON-Werte; passende Dateisaetze fuellen verbleibende Luecken.
 
 Der optionale Jahreswert `module1_credit_net_eur` wird nur verwendet, wenn `module1_annual_credit_net_eur` im Serviceaufruf leer ist. Ein expliziter Servicewert, auch null, hat Vorrang. `basis_rate_net_ct_per_kwh` ist der oben beschriebene normale Netto-Basiswert fuer den Vertragsstart-Fallback. Er muss den urspruenglichen Vertrag korrekt abbilden und wird nicht aus variablen Modul-3-Stundenwerten abgeleitet. Passender Zeitplan, Gueltigkeitszeitraum, Vertragsbeginn, verwendeter Basiswert und Herkunft werden in CSV und XLSX dokumentiert; das XLSX-Blatt `Netzgrundlagen` zeigt Vertragswerte und Zeitraeume. Fehlende, ungueltige oder nicht passende Eintraege erzeugen eine Warnung, statt unbemerkt ignoriert zu werden.
+
+Fehlt der Netz-Basiswert zum Vertragsstart, wird das XLSX dennoch erstellt. Der
+Bericht ist unvollstaendig und betroffene Summen bleiben bis zur Ergaenzung leer.
 
 ### Grundpreis
 
