@@ -7,6 +7,7 @@ Language / Sprache: [English](README.md) | [Deutsch](README.de.md)
 [![Latest release](https://img.shields.io/github/v/release/thecem/octopus_germany?label=release&color=41BDF5&logo=github&logoColor=white)](https://github.com/thecem/octopus_germany/releases/latest)
 [![Minimum Home Assistant version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fthecem%2Foctopus_germany%2Fmain%2Fhacs.json&query=%24.homeassistant&label=Home%20Assistant%20%E2%89%A5&color=41BDF5&logo=homeassistant&logoColor=white)](hacs.json)
 [![License](https://img.shields.io/github/license/thecem/octopus_germany?color=41BDF5)](LICENSE)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/thecem/octopus_germany)
 
 [![Give a star](https://img.shields.io/github/stars/thecem/octopus_germany?style=for-the-badge&label=Give%20a%20star&labelColor=20232a&color=20232a&logo=github&logoColor=white)](https://github.com/thecem/octopus_germany/stargazers)
 [![GitHub release downloads](https://img.shields.io/github/downloads/thecem/octopus_germany/total?label=downloads%20since%2011%2F2026&color=41BDF5&logo=github&logoColor=white)](https://github.com/thecem/octopus_germany/releases)
