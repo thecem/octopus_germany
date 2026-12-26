@@ -1,5 +1,13 @@
 # Release Notes
 
+## Version 0.0.211 (2026-12-26)
+
+### Fixes
+
+- Avoid requesting vehicle-only preference fields from SmartFlex inverters.
+- Isolate supply-specific smart-meter failures so they do not delay statistics
+  for other supplies, while preserving provider-wide rate-limit backoff.
+
 ## Version 0.0.210 (2026-12-16)
 
 ### Compatibility and security

@@ -123,9 +123,6 @@ query IntelligentDataQuery($accountNumber: String!) {
       }
     }
     preferences {
-      targetType
-      unit
-      gridExport
       schedules { dayOfWeek max min time }
     }
     preferenceSetting {
@@ -145,7 +142,7 @@ query IntelligentDataQuery($accountNumber: String!) {
     }
     alerts { message publishedAt }
     ... on SmartFlexVehicle {
-      preferences { mode }
+      preferences { mode targetType unit gridExport }
       vehicleVariant { model batterySize }
       chargingSessions(first: 100) {
         edges {
@@ -163,7 +160,7 @@ query IntelligentDataQuery($accountNumber: String!) {
       }
     }
     ... on SmartFlexChargePoint {
-      preferences { mode }
+      preferences { mode targetType unit gridExport }
       chargingSessions(first: 100) {
         edges {
           node {
@@ -385,9 +382,6 @@ query ComprehensiveDataQuery($accountNumber: String!, $includeIntelligent: Boole
         min
         time
       }
-      targetType
-      unit
-      gridExport
     }
     preferenceSetting {
       deviceType
@@ -415,7 +409,7 @@ query ComprehensiveDataQuery($accountNumber: String!, $includeIntelligent: Boole
     ... on SmartFlexVehicle {
       id
       name
-      preferences { mode }
+      preferences { mode targetType unit gridExport }
       status {
         current
         currentState
@@ -464,7 +458,7 @@ query ComprehensiveDataQuery($accountNumber: String!, $includeIntelligent: Boole
       }
     }
     ... on SmartFlexChargePoint {
-      preferences { mode }
+      preferences { mode targetType unit gridExport }
       chargingSessions(first: 100) {
         edges {
           node {
@@ -941,13 +935,11 @@ query Vehicle($accountNumber: String = "") {
       }
       unit
     }
-    preferences {
-      gridExport
-      targetType
-      unit
-    }
     ... on SmartFlexVehicle {
-      preferences { mode }
+      preferences { mode targetType unit gridExport }
+    }
+    ... on SmartFlexChargePoint {
+      preferences { targetType unit gridExport }
     }
   }
 }

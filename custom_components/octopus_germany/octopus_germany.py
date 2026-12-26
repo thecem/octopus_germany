@@ -86,6 +86,7 @@ class OctopusGermany(AccountApiMixin, DeviceApiMixin, GridFeeApiMixin, MeterApiM
         self._capabilities_by_account: dict[str, TariffCapabilities] = {}
         self._smart_meter_retry_until: datetime | None = None
         self._15min_retry_until: datetime | None = None
+        self._15min_scope_retry_until: dict[tuple[str, str, str], datetime] = {}
         self._variable_grid_fees_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
 
         if not temporary:

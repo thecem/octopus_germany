@@ -24,6 +24,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.octopus_germany import diagnostics
 from custom_components.octopus_germany import statistics as s
 from custom_components.octopus_germany import statistics_reconciliation as r
+from custom_components.octopus_germany.octopus_germany import OctopusGermany
 
 AT = datetime(2026, 10, 18, 0, tzinfo=UTC)
 NOW = datetime(2026, 10, 20, 12, tzinfo=UTC)
@@ -291,6 +292,52 @@ class ImporterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs(s._LOGGER, level="WARNING"):
             await self.importer.async_run(NOW)
         self.assertIsNone(self.persisted)
+
+    async def test_one_supply_failure_does_not_block_another_account(self):
+        api = object.__new__(OctopusGermany)
+        api._15min_retry_until = None
+        api._15min_scope_retry_until = {}
+        api.ensure_token = AsyncMock(return_value=True)
+        nodes = [
+            {
+                "node": {
+                    "startAt": row["start_time"],
+                    "endAt": row["end_time"],
+                    "value": row["value"],
+                    "unit": row["unit"],
+                }
+            }
+            for row in quarters()
+        ]
+        client = types.SimpleNamespace(
+            execute_async=AsyncMock(
+                side_effect=[
+                    {
+                        "errors": [
+                            {
+                                "message": "Internal error",
+                                "extensions": {"errorCode": "KT-CT-7899"},
+                            }
+                        ]
+                    },
+                    {"data": {"property": {"measurements": {"edges": nodes}}}},
+                ]
+            )
+        )
+        api._get_graphql_client = MagicMock(return_value=client)
+        self.importer.api = api
+        self.importer.account_numbers = ["A-OLD", "A-TEST"]
+        self.coordinator.data["A-OLD"] = {
+            "property_ids": ["old-property"],
+            "malo_number": "old-malo",
+        }
+
+        with self.assertLogs(s._LOGGER, level="WARNING"):
+            await self.importer.async_run(NOW)
+        self.assertEqual(client.execute_async.await_count, 2)
+        self.assertNotIn("A-OLD", self.persisted["accounts"])
+        self.assertIn("A-TEST", self.persisted["accounts"])
+        self.assertEqual(len(self.rows), 1)
 
     async def test_readback_failure_retains_checkpoint_and_can_retry(self):
         with patch.object(s, "async_add_external_statistics"):

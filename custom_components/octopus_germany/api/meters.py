@@ -35,6 +35,25 @@ _READING_FREQUENCIES = {
 class MeterApiMixin:
     """Mixin that provides meter-reading API calls."""
 
+    _15min_scope_retry_until: dict[tuple[str, str, str], datetime]
+
+    def _check_15min_backoff(self, scope: tuple[str, str, str], now: datetime) -> None:
+        """Respect provider-wide rate limits and supply-specific failures."""
+        msg = "Smart-meter measurement request is in backoff"
+        if self._15min_retry_until and now < self._15min_retry_until:
+            raise SmartMeterFetchError(msg)
+        if self._15min_retry_until:
+            self._15min_retry_until = None
+        retry_until = self._15min_scope_retry_until.get(scope)
+        if retry_until and now < retry_until:
+            raise SmartMeterFetchError(msg)
+
+    def _set_15min_rate_limit(self, duration: timedelta) -> None:
+        """Do not shorten a rate limit set by another in-flight request."""
+        until = datetime.now(UTC) + duration
+        if self._15min_retry_until is None or until > self._15min_retry_until:
+            self._15min_retry_until = until
+
     async def fetch_gas_meter_reading(
         self, account_number: str, meter_id: str
     ) -> dict[str, Any] | None:
@@ -448,15 +467,8 @@ class MeterApiMixin:
             _LOGGER.error("Failed to ensure valid token for 15min readings")
             return None
 
-        now = datetime.now(UTC)
-        if self._15min_retry_until and now < self._15min_retry_until:
-            _LOGGER.debug(
-                "Skipping 15min smart-meter request until %s after a previous "
-                "server error",
-                self._15min_retry_until.isoformat(),
-            )
-            msg = "15-minute smart-meter request is in backoff"
-            raise SmartMeterFetchError(msg)
+        scope = ("daily", account_number, property_id)
+        self._check_15min_backoff(scope, datetime.now(UTC))
 
         variables = {
             "accountNumber": account_number,
@@ -471,31 +483,37 @@ class MeterApiMixin:
                 query=ELECTRICITY_15MIN_READINGS_QUERY, variables=variables
             )
         except Exception as err:
-            self._15min_retry_until = datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+            self._15min_scope_retry_until[scope] = (
+                datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+            )
             _LOGGER.exception("Error fetching 15min readings")
             msg = "15-minute smart-meter HTTP or response decoding failed"
             raise SmartMeterFetchError(msg) from err
 
         if response is None:
-            self._15min_retry_until = datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+            self._15min_scope_retry_until[scope] = (
+                datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+            )
             msg = "15-minute smart-meter request returned no response"
             raise SmartMeterFetchError(msg)
 
         if "errors" in response:
-            self._15min_retry_until = now + SMART_METER_ERROR_BACKOFF
             errors = response["errors"]
             error_code = errors[0].get("extensions", {}).get("errorCode")
             if error_code == "KT-CT-1199":
+                self._set_15min_rate_limit(SMART_METER_ERROR_BACKOFF)
                 _LOGGER.warning("15-minute smart-meter API rate limit reached")
                 msg = "15-minute smart-meter API rate limit reached"
             else:
+                self._15min_scope_retry_until[scope] = (
+                    datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+                )
                 _LOGGER.error("GraphQL errors in 15min readings: %s", errors)
                 msg = "15-minute smart-meter GraphQL request failed"
             raise SmartMeterFetchError(msg)
 
-        if self._15min_retry_until is not None:
+        if self._15min_scope_retry_until.pop(scope, None) is not None:
             _LOGGER.info("15min smart-meter endpoint recovered")
-            self._15min_retry_until = None
 
         measurements = (
             response.get("data", {})
@@ -546,10 +564,8 @@ class MeterApiMixin:
             msg = f"Unsupported smart-meter resolution: {resolution}"
             raise ValueError(msg)
 
-        now = datetime.now(UTC)
-        if self._15min_retry_until and now < self._15min_retry_until:
-            msg = "Smart-meter measurement request is in backoff"
-            raise SmartMeterFetchError(msg)
+        scope = ("range", property_id, market_supply_point_id)
+        self._check_15min_backoff(scope, datetime.now(UTC))
 
         client = self._get_graphql_client()
         readings: list[dict[str, Any]] = []
@@ -580,7 +596,9 @@ class MeterApiMixin:
                     variables=variables,
                 )
             except Exception as err:
-                self._15min_retry_until = datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+                self._15min_scope_retry_until[scope] = (
+                    datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+                )
                 msg = (
                     f"Smart-meter measurement request failed "
                     f"({type(err).__name__}): {err}"
@@ -588,7 +606,9 @@ class MeterApiMixin:
                 raise SmartMeterFetchError(msg) from err
 
             if response is None:
-                self._15min_retry_until = datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+                self._15min_scope_retry_until[scope] = (
+                    datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
+                )
                 msg = "Smart-meter measurement request returned no response"
                 raise SmartMeterFetchError(msg)
 
@@ -614,14 +634,15 @@ class MeterApiMixin:
                             len(_RATE_LIMIT_RETRY_DELAYS),
                         )
                         await asyncio.sleep(delay)
+                        self._check_15min_backoff(scope, datetime.now(UTC))
                         continue
-                    self._15min_retry_until = datetime.now(UTC) + _RATE_LIMIT_BACKOFF
+                    self._set_15min_rate_limit(_RATE_LIMIT_BACKOFF)
                     msg = (
                         "Smart-meter measurement API rate limit reached "
                         f"({error_code}): {error_message}"
                     )
                 else:
-                    self._15min_retry_until = (
+                    self._15min_scope_retry_until[scope] = (
                         datetime.now(UTC) + SMART_METER_ERROR_BACKOFF
                     )
                     msg = (
@@ -665,11 +686,11 @@ class MeterApiMixin:
                 msg = "Smart-meter measurement pagination returned no new cursor"
                 raise SmartMeterFetchError(msg)
             await asyncio.sleep(_MEASUREMENT_PAGE_DELAY)
+            self._check_15min_backoff(scope, datetime.now(UTC))
             cursor = next_cursor
 
-        if self._15min_retry_until is not None:
+        if self._15min_scope_retry_until.pop(scope, None) is not None:
             _LOGGER.info("Smart-meter measurement endpoint recovered")
-            self._15min_retry_until = None
 
         return readings
 

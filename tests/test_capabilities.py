@@ -1472,23 +1472,82 @@ class TariffCapabilitiesTest(unittest.TestCase):
             assert "preferences {\n      mode" not in query
             assert "preferences {\n        mode" not in query
 
-        assert "... on SmartFlexVehicle {\n      preferences { mode }" in (
+        assert "... on SmartFlexVehicle {\n      preferences { mode " in (
             INTELLIGENT_DATA_QUERY
         )
-        assert "... on SmartFlexChargePoint {\n      preferences { mode }" in (
+        assert "... on SmartFlexChargePoint {\n      preferences { mode " in (
             INTELLIGENT_DATA_QUERY
         )
         assert (
-            "... on SmartFlexVehicle {\n      id\n      name\n      preferences { mode }"
+            "... on SmartFlexVehicle {\n      id\n      name\n      preferences { mode "
             in COMPREHENSIVE_QUERY
         )
         assert (
-            "... on SmartFlexChargePoint {\n      preferences { mode }"
+            "... on SmartFlexChargePoint {\n      preferences { mode "
             in COMPREHENSIVE_QUERY
         )
-        assert "... on SmartFlexVehicle {\n      preferences { mode }" in (
+        assert "... on SmartFlexVehicle {\n      preferences { mode " in (
             VEHICLE_DETAILS_QUERY
         )
+
+    def test_device_preferences_exclude_inverter_fields(self) -> None:
+        """Only vehicle and charge-point fragments request fragile fields."""
+        for query in (
+            INTELLIGENT_DATA_QUERY,
+            COMPREHENSIVE_QUERY,
+            VEHICLE_DETAILS_QUERY,
+        ):
+            vehicle = query.split("... on SmartFlexVehicle {", 1)[1]
+            charge_point = query.split("... on SmartFlexChargePoint {", 1)[1]
+            for field in ("targetType", "unit", "gridExport"):
+                assert field in vehicle.split("}", 1)[0]
+                assert field in charge_point.split("}", 1)[0]
+            assert query.count("targetType") == 2
+            assert query.count("gridExport") == 2
+
+        for query in (INTELLIGENT_DATA_QUERY, COMPREHENSIVE_QUERY):
+            common_preferences = query.split("preferences {", 1)[1].split(
+                "preferenceSetting", 1
+            )[0]
+            assert "schedules" in common_preferences
+            assert all(
+                field not in common_preferences
+                for field in ("targetType", "unit", "gridExport")
+            )
+        assert (
+            "preferences {"
+            not in VEHICLE_DETAILS_QUERY.split("... on SmartFlexVehicle", 1)[0]
+        )
+
+    def test_intelligent_refresh_preserves_mixed_device_preferences(self) -> None:
+        """Retain the complete mixed-device response and vehicle preferences."""
+        api = object.__new__(OctopusGermany)
+        api.ensure_token = AsyncMock(return_value=True)
+        api.fetch_tariff_capabilities = AsyncMock(
+            return_value=TariffCapabilities(has_intelligent_dispatches=True)
+        )
+        devices = [
+            {"id": "inverter-1", "deviceType": "INVERTER", "preferences": {}},
+            {
+                "id": "vehicle-1",
+                "deviceType": "ELECTRIC_VEHICLES",
+                "preferences": {
+                    "mode": "SMART",
+                    "targetType": "PERCENTAGE",
+                    "unit": "PERCENT",
+                    "gridExport": False,
+                },
+            },
+        ]
+        client = Mock(
+            execute_async=AsyncMock(return_value={"data": {"devices": devices}})
+        )
+        api._get_graphql_client = Mock(return_value=client)
+
+        response = asyncio.run(api.fetch_intelligent_data("account-1"))
+
+        assert response == {"data": {"devices": devices}}
+        assert client.execute_async.await_args.kwargs["query"] == INTELLIGENT_DATA_QUERY
 
     def test_charging_sensor_uses_home_assistant_restore_entity(self) -> None:
         from homeassistant.helpers.restore_state import RestoreEntity
@@ -2030,6 +2089,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
     def test_15min_server_error_enters_backoff(self) -> None:
         api = object.__new__(OctopusGermany)
         api._15min_retry_until = None
+        api._15min_scope_retry_until = {}
         api.ensure_token = AsyncMock(return_value=True)
         client = Mock()
         client.execute_async = AsyncMock(side_effect=RuntimeError("502 HTML"))
@@ -2041,7 +2101,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
                     "account-1", "property-1", "2026-09-04"
                 )
             )
-        assert api._15min_retry_until is not None
+        assert ("daily", "account-1", "property-1") in api._15min_scope_retry_until
 
         with self.assertRaises(SmartMeterFetchError):
             asyncio.run(
@@ -2054,6 +2114,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
     def test_15min_rate_limit_is_not_reported_as_no_data(self) -> None:
         api = object.__new__(OctopusGermany)
         api._15min_retry_until = None
+        api._15min_scope_retry_until = {}
         api.ensure_token = AsyncMock(return_value=True)
         api._get_graphql_client = Mock(
             return_value=Mock(
@@ -2102,6 +2163,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
         """Start the full cooldown after even a slow request has failed."""
         api = object.__new__(OctopusGermany)
         api._15min_retry_until = None  # noqa: SLF001
+        api._15min_scope_retry_until = {}
         api.ensure_token = AsyncMock(return_value=True)
         client = Mock(execute_async=AsyncMock(side_effect=TimeoutError()))
         api._get_graphql_client = Mock(return_value=client)  # noqa: SLF001
@@ -2122,11 +2184,14 @@ class TariffCapabilitiesTest(unittest.TestCase):
                         "15min",
                     )
                 )
-        assert api._15min_retry_until == failed + timedelta(hours=3)  # noqa: SLF001
+        assert api._15min_scope_retry_until[
+            ("range", "property-test", "malo-test")
+        ] == (failed + timedelta(hours=3))
 
     def test_measurement_range_paginates_and_preserves_metadata(self) -> None:
         api = object.__new__(OctopusGermany)
         api._15min_retry_until = None
+        api._15min_scope_retry_until = {}
         api.ensure_token = AsyncMock(return_value=True)
         client = Mock()
         client.execute_async = AsyncMock(
@@ -2213,6 +2278,7 @@ class TariffCapabilitiesTest(unittest.TestCase):
     def test_measurement_range_reports_rate_limit(self) -> None:
         api = object.__new__(OctopusGermany)
         api._15min_retry_until = None
+        api._15min_scope_retry_until = {}
         api.ensure_token = AsyncMock(return_value=True)
         api._get_graphql_client = Mock(
             return_value=Mock(
@@ -2248,10 +2314,129 @@ class TariffCapabilitiesTest(unittest.TestCase):
         assert "Too many requests." in str(err.exception)
         assert api._15min_retry_until is not None
         assert [call.args[0] for call in retry_delay.await_args_list] == [5, 15, 30]
+        with self.assertRaisesRegex(SmartMeterFetchError, "backoff"):
+            asyncio.run(
+                api.fetch_electricity_measurements_range(
+                    "other-property", "other-malo", "start", "end", "UTC", "15min"
+                )
+            )
+        with self.assertRaisesRegex(SmartMeterFetchError, "backoff"):
+            asyncio.run(
+                api.fetch_electricity_15min_readings(
+                    "other-account", "other-property", "2026-09-04"
+                )
+            )
+        assert api._get_graphql_client.return_value.execute_async.await_count == 4
+
+    def test_measurement_failure_is_scoped_to_its_supply(self) -> None:
+        """One failing supply must not delay another supply on the property."""
+        api = object.__new__(OctopusGermany)
+        api._15min_retry_until = None
+        api._15min_scope_retry_until = {}
+        api.ensure_token = AsyncMock(return_value=True)
+        client = Mock(
+            execute_async=AsyncMock(
+                side_effect=[
+                    {
+                        "errors": [
+                            {
+                                "message": "Internal error",
+                                "extensions": {"errorCode": "KT-CT-7899"},
+                            }
+                        ]
+                    },
+                    {"data": {"property": {"measurements": {"edges": []}}}},
+                ]
+            )
+        )
+        api._get_graphql_client = Mock(return_value=client)
+        args = ("start", "end", "UTC", "15min")
+
+        with self.assertRaisesRegex(SmartMeterFetchError, "KT-CT-7899"):
+            asyncio.run(
+                api.fetch_electricity_measurements_range("property", "old", *args)
+            )
+        assert (
+            asyncio.run(
+                api.fetch_electricity_measurements_range("property", "current", *args)
+            )
+            == []
+        )
+        with self.assertRaisesRegex(SmartMeterFetchError, "backoff"):
+            asyncio.run(
+                api.fetch_electricity_measurements_range("property", "old", *args)
+            )
+        assert client.execute_async.await_count == 2
+        api._15min_scope_retry_until[("range", "property", "old")] = datetime.now(
+            UTC
+        ) - timedelta(seconds=1)
+        client.execute_async.side_effect = [
+            {"data": {"property": {"measurements": {"edges": []}}}}
+        ]
+        assert (
+            asyncio.run(
+                api.fetch_electricity_measurements_range("property", "old", *args)
+            )
+            == []
+        )
+        assert ("range", "property", "old") not in api._15min_scope_retry_until
+
+    def test_inflight_success_does_not_clear_another_rate_limit(self) -> None:
+        """A concurrent successful request must not clear global rate limiting."""
+
+        async def run() -> None:
+            api = object.__new__(OctopusGermany)
+            api._15min_retry_until = None
+            api._15min_scope_retry_until = {}
+            api.ensure_token = AsyncMock(return_value=True)
+            started = asyncio.Event()
+            release = asyncio.Event()
+
+            async def execute(
+                *, query: str, variables: dict[str, object]
+            ) -> dict[str, object]:
+                del variables
+                if "query getAccountMeasurements" in query:
+                    started.set()
+                    await release.wait()
+                    return {"data": {"property": {"measurements": {"edges": []}}}}
+                return {
+                    "errors": [
+                        {
+                            "message": "Too many requests.",
+                            "extensions": {"errorCode": "KT-CT-1199"},
+                        }
+                    ]
+                }
+
+            api._get_graphql_client = Mock(
+                return_value=Mock(execute_async=AsyncMock(side_effect=execute))
+            )
+            task = asyncio.create_task(
+                api.fetch_electricity_measurements_range(
+                    "property", "malo", "start", "end", "UTC", "15min"
+                )
+            )
+            await started.wait()
+            with self.assertRaisesRegex(SmartMeterFetchError, "rate limit"):
+                await api.fetch_electricity_15min_readings(
+                    "account", "other-property", "2026-09-04"
+                )
+            retry_until = api._15min_retry_until
+            release.set()
+            assert await task == []
+            assert api._15min_retry_until == retry_until
+            with self.assertRaisesRegex(SmartMeterFetchError, "backoff"):
+                await api.fetch_electricity_measurements_range(
+                    "other-property", "other-malo", "start", "end", "UTC", "15min"
+                )
+
+        asyncio.run(run())
 
     def test_measurement_range_retries_rate_limit(self) -> None:
         api = object.__new__(OctopusGermany)
         api._15min_retry_until = None
+        api._15min_scope_retry_until = {}
         api.ensure_token = AsyncMock(return_value=True)
         client = Mock()
         client.execute_async = AsyncMock(
