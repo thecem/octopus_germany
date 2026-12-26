@@ -12,6 +12,13 @@
 - Fix Home Assistant translation validation by supplying options-dialog links
   through description placeholders.
 
+If this integration helps you, a
+[GitHub star](https://github.com/thecem/octopus_germany) is appreciated. Thank you!
+
+### Maintenance
+
+- Include a GitHub star link in future release notes.
+
 ## Version 0.0.212 (2026-12-26)
 
 ### Features

@@ -13,8 +13,8 @@ import yaml
 
 
 @pytest.mark.parametrize("has_version", [True, False])
-def test_release_body_always_includes_sponsors_and_generated_notes(
-    tmp_path: Path, has_version: bool
+def test_release_body_always_includes_support_links_and_generated_notes(
+    tmp_path: Path, *, has_version: bool
 ) -> None:
     """Run the workflow scripts with and without a matching curated section."""
     repository = Path(__file__).resolve().parents[1]
@@ -69,6 +69,10 @@ def test_release_body_always_includes_sponsors_and_generated_notes(
     assert "Wrong version" not in body
     assert "Generated changes" in body
     assert "**Minimum HA Version**: 2026.12.2" in body
+    assert (
+        "[Give the project a GitHub star](https://github.com/thecem/octopus_germany)"
+        in body
+    )
     assert body.count("https://github.com/sponsors/thecem") == 1
     assert body.count("https://ko-fi.com/K3K71LPRM2") == 1
 
