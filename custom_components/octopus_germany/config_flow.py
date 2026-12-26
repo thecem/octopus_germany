@@ -346,6 +346,13 @@ class OctopusGermanyOptionsFlow(config_entries.OptionsFlow):
                 has_device_report=DEVICE_PROBE_OPTION in self.config_entry.options,
             ),
             errors=errors,
+            description_placeholders={
+                "device_issue_url": (
+                    "https://github.com/thecem/octopus_germany/issues/new"
+                    "?template=device_capabilities.yml"
+                ),
+                "device_docs_url": "https://github.com/thecem/octopus_germany#readme",
+            },
         )
 
     async def _async_prepare_device_report(

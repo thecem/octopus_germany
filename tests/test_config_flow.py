@@ -691,6 +691,52 @@ def test_flow_fields_have_translated_descriptions() -> None:
             assert all(content["data_description"].values())
 
 
+def test_options_device_check_links_use_description_placeholders() -> None:
+    """Keep translated links valid without embedding URLs in translations."""
+
+    async def exercise() -> dict[str, str]:
+        entry = Mock(
+            data={"email": "test@example.com"},
+            options={},
+            entry_id="test-entry",
+        )
+        hass = Mock()
+        hass.config_entries.async_get_known_entry.return_value = entry
+        flow = OctopusGermanyOptionsFlow()
+        flow.hass = hass
+        flow.handler = "test-entry"
+        flow.flow_id = "options-flow"
+        result = await flow.async_step_init()
+        placeholders = result["description_placeholders"]
+        assert placeholders is not None
+        return placeholders
+
+    placeholders = asyncio.run(exercise())
+    assert placeholders == {
+        "device_issue_url": (
+            "https://github.com/thecem/octopus_germany/issues/new"
+            "?template=device_capabilities.yml"
+        ),
+        "device_docs_url": "https://github.com/thecem/octopus_germany#readme",
+    }
+
+    root = Path(__file__).resolve().parents[1] / "custom_components/octopus_germany"
+    for path in (
+        root / "strings.json",
+        root / "translations/en.json",
+        root / "translations/de.json",
+    ):
+        translations = json.loads(path.read_text(encoding="utf-8"))
+        description = translations["options"]["step"]["init"]["description"]
+        assert "https://" not in description
+        assert "http://" not in description
+        assert "]({device_issue_url})" in description
+        assert "]({device_docs_url})" in description
+        rendered = description.format(**placeholders)
+        for url in placeholders.values():
+            assert f"]({url})" in rendered
+
+
 @pytest.mark.parametrize(
     "error",
     ["cannot_connect", "login_failed", "no_accounts", "no_active_accounts", "unknown"],
@@ -1135,4 +1181,4 @@ def test_device_check_has_localized_labels_and_descriptions(language: str) -> No
     assert ("dokumentation" if language == "de" else "documentation") in resources[
         f"data_description.{DEVICE_PROBE_REQUEST}"
     ].lower()
-    assert "https://github.com/" in resources["description"]
+    assert "{device_docs_url}" in resources["description"]

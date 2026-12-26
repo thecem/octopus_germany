@@ -369,7 +369,11 @@ class CostExportTest(unittest.TestCase):
                         )
                     ]
                     assert heading == adjustment + 1
-                    assert module1 == heading + 1
+                    assert labels["Modul 1: Herleitung"] == str(heading + 1)
+                    assert labels["Modul 1 Detail: Nettosatz pro Tag"] == str(
+                        heading + 2
+                    )
+                    assert module1 == heading + 3
                     assert labels["Modul 3: Herleitung"] == str(module1 + 1)
                     assert reference == module1 + 2
                     assert all(reference < row < module3 for row in band_rows)
@@ -453,6 +457,49 @@ class CostExportTest(unittest.TestCase):
                 )
                 assert positive.startswith("+")
                 assert negative.startswith("-")
+
+    def test_module1_breakdown_shows_net_rate_and_gross_deduction(self) -> None:
+        """Show how the prorated net credit becomes the gross deduction."""
+        with tempfile.TemporaryDirectory() as directory:
+            path, daily, _, _ = self.build(directory)
+            cells = sheet_cells(path, 1)
+            labels = invoice_labels(path)
+            detail = int(labels["Modul 1 Detail: Nettosatz pro Tag"])
+            result = int(labels["Modul 1: Gutschrift (Tage / netto EUR)"])
+            assert detail + 1 == result
+            assert cached_number(cells[f"B{detail}"]) == 1
+            assert isclose(
+                cached_number(cells[f"C{detail}"]),
+                float(daily[0]["module1_credit_net_eur"]),
+            )
+            assert isclose(
+                cached_number(cells[f"D{detail}"]),
+                -float(daily[0]["module1_credit_gross_eur"]),
+            )
+            assert isclose(
+                cached_number(cells[f"B{result}"]),
+                cached_number(cells[f"B{detail}"]),
+            )
+            assert isclose(
+                cached_number(cells[f"C{result}"]),
+                cached_number(cells[f"C{detail}"]),
+            )
+            assert isclose(
+                cached_number(cells[f"D{result}"]),
+                cached_number(cells[f"D{detail}"]),
+            )
+            assert cells[f"D{result}"].findtext("s:f", namespaces=NS) == cells[
+                f"D{detail}"
+            ].findtext("s:f", namespaces=NS)
+            with ZipFile(path) as archive:
+                styles = ET.fromstring(archive.read("xl/styles.xml"))  # noqa: S314
+            formats = styles.findall("s:cellXfs/s:xf", NS)
+            assert formats[int(cells[f"A{detail}"].attrib["s"])].find(
+                "s:alignment", NS
+            ).attrib.get("indent") == "1"
+            assert formats[int(cells[f"A{result}"].attrib["s"])].attrib[
+                "fillId"
+            ] != formats[int(cells[f"A{detail}"].attrib["s"])].attrib["fillId"]
 
     def test_invoice_module3_can_show_extra_costs(self) -> None:
         """A positive Module 3 amount represents extra costs, not a deduction."""

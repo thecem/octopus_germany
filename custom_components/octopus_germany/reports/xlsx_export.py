@@ -88,7 +88,6 @@ def write_cost_workbook(  # noqa: C901, PLR0912, PLR0913, PLR0915
         absent_fmt = book.add_format({"bg_color": "#E7E7E7", "font_color": "#666666"})
         input_fmt = book.add_format({"bg_color": "#E5F3FF", "num_format": "0.000000"})
         number_fmt = book.add_format({"num_format": "0.000000"})
-        days_fmt = book.add_format({"num_format": "0"})
         money = book.add_format({"num_format": '#,##0.00 "EUR"'})
         quantity_fmt = book.add_format({"num_format": '0.000 "kWh"'})
         total_money = book.add_format({"bold": True, "num_format": '#,##0.00 "EUR"'})
@@ -783,15 +782,23 @@ def write_cost_workbook(  # noqa: C901, PLR0912, PLR0913, PLR0915
             {"bold": True, "bg_color": "#E8E8E8", "valign": "vcenter"}
         )
         detail_label = book.add_format({**detail_base, "indent": 1})
+        detail_days = book.add_format({**detail_base, "num_format": "0"})
         detail_quantity = book.add_format(
             {**detail_base, "num_format": '0.000 "kWh"'}
         )
         detail_number = book.add_format({**detail_base, "num_format": "0.000000"})
         signed_money = '+#,##0.00 "EUR";-#,##0.00 "EUR";0.00 "EUR"'
         detail_money = book.add_format({**detail_base, "num_format": signed_money})
+        detail_daily_money = book.add_format(
+            {**detail_base, "num_format": '0.000000 "EUR/Tag"'}
+        )
         result_base = {"bold": True, "bg_color": "#DEDEDE", "top": 1}
         result_label = book.add_format(result_base)
         result_equals = book.add_format({**result_base, "align": "right"})
+        result_days = book.add_format({**result_base, "num_format": "0"})
+        result_net_money = book.add_format(
+            {**result_base, "num_format": '#,##0.00 "EUR"'}
+        )
         result_money = book.add_format({**result_base, "num_format": signed_money})
         invoice.set_column(0, 0, 54)
         invoice.set_column(1, 3, 22)
@@ -932,6 +939,75 @@ def write_cost_workbook(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         header,
                     )
                     invoice_row += 1
+                    invoice.merge_range(
+                        invoice_row,
+                        0,
+                        invoice_row,
+                        3,
+                        "Modul 1: Herleitung",
+                        detail_heading,
+                    )
+                    invoice.set_row(invoice_row, 22)
+                    invoice_row += 1
+                    eligible_days = (
+                        sum(
+                            date.fromisoformat(item["day"]) >= module1_start
+                            for item in selected
+                        )
+                        if module1_start is not None and module1_annual is not None
+                        else 0
+                    )
+                    report_year = int(selected[0]["day"][:4])
+                    days_in_year = (
+                        date(report_year + 1, 1, 1) - date(report_year, 1, 1)
+                    ).days
+                    module1_daily_net = (
+                        module1_annual / days_in_year
+                        if module1_start is not None and module1_annual is not None
+                        else None
+                    )
+                    invoice.write(
+                        invoice_row,
+                        0,
+                        "Modul 1 Detail: Nettosatz pro Tag",
+                        detail_label,
+                    )
+                    invoice.set_row(invoice_row, 21)
+                    formula(
+                        invoice,
+                        invoice_row,
+                        1,
+                        f"=IF(AND(ISNUMBER(Eingaben!$B$5),"
+                        f"ISNUMBER(Eingaben!$B$7)),"
+                        f"COUNTIF(Tageswerte!A{first_day}:A{last_day},"
+                        f'">="&Eingaben!$B$7),0)',
+                        eligible_days,
+                        detail_days,
+                    )
+                    formula(
+                        invoice,
+                        invoice_row,
+                        2,
+                        f"=IF(AND(ISNUMBER(Eingaben!$B$5),"
+                        f"ISNUMBER(Eingaben!$B$7)),"
+                        f"Eingaben!$B$5/"
+                        f"(DATE({report_year + 1},1,1)-DATE({report_year},1,1)),"
+                        f'"")',
+                        float(module1_daily_net)
+                        if module1_daily_net is not None
+                        else "",
+                        detail_daily_money,
+                    )
+                    formula(
+                        invoice,
+                        invoice_row,
+                        3,
+                        f'=IF({status_cell}<>"OK","",'
+                        f"SUM(Tageswerte!J{first_day}:J{last_day}))",
+                        -sum(item["credit"] for item in selected) if valid else "",
+                        detail_money,
+                    )
+                    invoice_row += 1
                 if col == "H":
                     invoice.merge_range(
                         invoice_row,
@@ -1043,7 +1119,12 @@ def write_cost_workbook(  # noqa: C901, PLR0912, PLR0913, PLR0915
                             detail_money,
                         )
                         invoice_row += 1
-                invoice.write(invoice_row, 0, label, result_label if col == "H" else None)
+                invoice.write(
+                    invoice_row,
+                    0,
+                    label,
+                    result_label if col in ("H", "J") else None,
+                )
                 if col == "H":
                     invoice.write_blank(invoice_row, 1, None, result_label)
                     invoice.write_string(invoice_row, 2, "=", result_equals)
@@ -1055,21 +1136,9 @@ def write_cost_workbook(  # noqa: C901, PLR0912, PLR0913, PLR0915
                     3,
                     f'=IF({status_cell}<>"OK","",{sign}SUM(Tageswerte!{col}{first_day}:{col}{last_day}))',
                     cached if valid else "",
-                    result_money if col == "H" else money,
+                    result_money if col in ("H", "J") else money,
                 )
                 if col == "J":
-                    eligible_days = (
-                        sum(
-                            date.fromisoformat(item["day"]) >= module1_start
-                            for item in selected
-                        )
-                        if module1_start is not None and module1_annual is not None
-                        else 0
-                    )
-                    report_year = int(selected[0]["day"][:4])
-                    days_in_year = (
-                        date(report_year + 1, 1, 1) - date(report_year, 1, 1)
-                    ).days
                     module1_net = (
                         module1_annual * eligible_days / days_in_year
                         if module1_annual is not None
@@ -1085,7 +1154,7 @@ def write_cost_workbook(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         f"COUNTIF(Tageswerte!A{first_day}:A{last_day},"
                         f'">="&Eingaben!$B$7),0)',
                         eligible_days,
-                        days_fmt,
+                        result_days,
                     )
                     formula(
                         invoice,
@@ -1097,9 +1166,9 @@ def write_cost_workbook(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         f"(DATE({int(selected[0]['day'][:4]) + 1},1,1)-"
                         f"DATE({int(selected[0]['day'][:4])},1,1)),0)",
                         module1_net,
-                        money,
+                        result_net_money,
                     )
-                    invoice.set_row(invoice_row, 36)
+                    invoice.set_row(invoice_row, 24)
                 line_rows.append(invoice_row + 1)
                 invoice_row += 1
                 if col == "I":

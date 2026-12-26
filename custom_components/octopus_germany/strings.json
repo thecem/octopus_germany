@@ -80,7 +80,7 @@
     "step": {
       "init": {
         "title": "Octopus Germany Options",
-        "description": "Optionally help improve heat pump and inverter support. The check queries Octopus for the currently loaded accounts and briefly processes the responses locally.\n\n**Privacy:** No credentials, account or device IDs, names or measurements are saved in the report, and nothing is automatically sent to the project. Device types, counts and available field names are saved only if you confirm; they can reveal information about your setup.\n\nIf something is missing, you are welcome to [open an issue](https://github.com/thecem/octopus_germany/issues/new?template=device_capabilities.yml) and share your findings voluntarily. Issues are public: remove private information first.\n\n[Documentation: device check and privacy](https://github.com/thecem/octopus_germany/blob/main/README.md#optional-device-capability-check)",
+        "description": "Optionally help improve heat pump and inverter support. The check queries Octopus for the currently loaded accounts and briefly processes the responses locally.\n\n**Privacy:** No credentials, account or device IDs, names or measurements are saved in the report, and nothing is automatically sent to the project. Device types, counts and available field names are saved only if you confirm; they can reveal information about your setup.\n\nIf something is missing, you are welcome to [open an issue]({device_issue_url}) and share your findings voluntarily. Issues are public: remove private information first.\n\n[Documentation: device check and privacy]({device_docs_url})",
         "data": {
           "email": "Email",
           "password": "Password",

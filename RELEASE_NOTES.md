@@ -1,5 +1,17 @@
 # Release Notes
 
+## Version 0.0.213 (2026-12-26)
+
+### Features
+
+- Show the Module 1 daily net credit and gross deduction as a calculation
+  detail, with the resulting credit highlighted like the Module 3 result.
+
+### Fixes
+
+- Fix Home Assistant translation validation by supplying options-dialog links
+  through description placeholders.
+
 ## Version 0.0.212 (2026-12-26)
 
 ### Features
